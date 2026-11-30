@@ -1132,7 +1132,7 @@ function MeasureLabel({
   border: `${Math.max(0.5, fontScale)}px solid #777`,
   borderRadius: "1px",
   padding: `${Math.max(0.5, 2 * fontScale)}px ${Math.max(1, 6 * fontScale)}px`,
-  fontSize: 4 * fontScale,
+  fontSize: `${Math.max(10, Math.round(11 * fontScale))}px`,
   fontWeight: 500,
   lineHeight: 1,
   color: "#111",
@@ -5461,6 +5461,7 @@ const latLng = e.latLng?.toJSON?.() ?? null;
 // TABLE placement
 if (activeTool === "insert:table") {
   const id = String(Date.now() + Math.random());
+  pushHistory();
 
   setInsertObjects((prev) => [
     ...prev,
@@ -5496,6 +5497,7 @@ if (activeTool === "insert:table") {
       if (activeTool === "legend") {
         const id = String(Date.now() + Math.random());
         const nw = legendNaturalDims.naturalW0;
+        pushHistory();
         setLegendBoxes((prev) => [
           ...prev,
           { id, pos: p, wPx: nw, zRef: ELEMENT_BASE_ZOOM, rotDeg: 0 },
@@ -5508,6 +5510,7 @@ if (activeTool === "insert:table") {
       // MANIFEST placement
       if (activeTool === "manifest") {
         const id = String(Date.now() + Math.random());
+        pushHistory();
         setManifestBoxes((prev) => [
           ...prev,
           { id, pos: p, wPx: manifestNaturalW0, zRef: ELEMENT_BASE_ZOOM },
@@ -5537,6 +5540,7 @@ if (activeTool === "title") {
 
   // clear other selections/ribbons first
   clearSelectionEverywhere();
+  pushHistory();
 
   setInsertObjects((prev) => [
     ...prev,
@@ -5562,6 +5566,7 @@ if (activeTool === "title") {
       // NORTH ARROW placement
 if (activeTool === "northArrow") {
   const id = String(Date.now() + Math.random());
+  pushHistory();
   setNorthArrows((prev) => [
     ...prev,
     { id, pos: p, wPx: 110, hPx: 110, zRef: zoomNow, rotDeg: 0 },
@@ -5576,6 +5581,7 @@ if (activeTool === "scale") {
 
   const p = { lat: e.latLng.lat(), lng: e.latLng.lng() };
   const id = crypto.randomUUID();
+  pushHistory();
 
   setScales((prev) => [
     ...prev,
@@ -5608,6 +5614,7 @@ if (activeTool?.startsWith("insert:")) {
       dataUrl: pendingPictureTool.dataUrl,
     };
 
+    pushHistory();
     setInsertObjects((prev) => [...prev, obj]);
     setSelectedInsertId(id);
     setPendingPictureTool(null);
@@ -5631,6 +5638,7 @@ if (activeTool?.startsWith("insert:")) {
 const obj = makeInsertObject(insertType, p);
 if (!obj) return;
 
+pushHistory();
 setInsertObjects((prev) => [...prev, obj]);
 setSelectedInsertId(obj.id);
 
@@ -5820,7 +5828,7 @@ if (activeTool === "work_area" && isDrawingWorkArea) {
     const last = finalPath[finalPath.length - 1];
     const prev = finalPath[finalPath.length - 2];
     const distSq = (last.lat - prev.lat) ** 2 + (last.lng - prev.lng) ** 2;
-    if (distSq < 1e-14) finalPath = finalPath.slice(0, -1); // ~1e-7 deg threshold
+    if (distSq < 1e-18) finalPath = finalPath.slice(0, -1); // only remove exact duplicates from same event
   }
 
   if (finalPath.length >= 3) {
@@ -6722,7 +6730,7 @@ useEffect(() => {
         // corner track the cursor naturally, apply a factor of 2 to the local deltas.
         const w0f = scalePx(startSize.wPx, zRef);
         const h0f = scalePx(startSize.hPx, zRef);
-        let { wf, hf } = signApplyCornerDeltaUniform(corner, w0f, h0f, dlx * 2, dly * 2);
+        let { wf, hf } = signApplyCornerDeltaUniform(corner, w0f, h0f, dlx, dly);
         // Clamp by the dominant dimension so the other stays in proportion
         const sf = wf / w0f;
         const sfClamped = clamp(sf, scalePx(28, zRef) / w0f, scalePx(400, zRef) / w0f);
