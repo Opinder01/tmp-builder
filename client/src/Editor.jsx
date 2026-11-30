@@ -13413,34 +13413,55 @@ function SignSelectionOverlay({
   onSliderPointerUp,
 }) {
   const borderColor = "#7C3AED";
-  const sliderRef = React.useRef(null);
+  const sliderTrackRef = React.useRef(null);
+  const sliderDragRef = React.useRef(false);
+  // Keep latest callbacks in a ref so the effect only runs once
+  const sliderCbRef = React.useRef({});
+  sliderCbRef.current = { onSliderPointerDown, onSliderPointerUp, onSizeSet };
+
   React.useEffect(() => {
-    const el = sliderRef.current;
-    if (!el) return;
-    // Google Maps has capture-phase listeners on ancestor divs that fire BEFORE
-    // this element's listeners and may call preventDefault(), which blocks the
-    // browser's implicit pointer-capture for the range thumb drag.
-    // Fix: stopImmediatePropagation() stops the bubble phase (so Google Maps
-    // bubble listeners never fire), AND we explicitly call setPointerCapture()
-    // so the range input owns the pointer regardless of what ancestors did.
+    const track = sliderTrackRef.current;
+    if (!track) return;
+    const MIN = 30, MAX = 300, STEP = 5;
+    const getVal = (clientX) => {
+      const rect = track.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return Math.round((MIN + pct * (MAX - MIN)) / STEP) * STEP;
+    };
+    // Use capture-phase native listeners so our handlers fire at the track
+    // element before any ancestor listeners (including Google Maps).
+    // stopImmediatePropagation() prevents the bubble phase entirely.
+    // setPointerCapture() routes all subsequent pointermove/up to this element.
     const onDown = (e) => {
-      e.stopImmediatePropagation();
-      try { el.setPointerCapture(e.pointerId); } catch (_) {}
-      onSliderPointerDown?.();
+      if (e.button !== 0) return;
+      e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault();
+      track.setPointerCapture(e.pointerId);
+      sliderDragRef.current = true;
+      sliderCbRef.current.onSliderPointerDown?.();
+      sliderCbRef.current.onSizeSet?.(getVal(e.clientX));
+    };
+    const onMove = (e) => {
+      if (!sliderDragRef.current) return;
+      e.stopPropagation(); e.stopImmediatePropagation();
+      sliderCbRef.current.onSizeSet?.(getVal(e.clientX));
     };
     const onUp = (e) => {
-      e.stopImmediatePropagation();
-      onSliderPointerUp?.();
+      if (!sliderDragRef.current) return;
+      e.stopPropagation(); e.stopImmediatePropagation();
+      sliderDragRef.current = false;
+      sliderCbRef.current.onSliderPointerUp?.();
     };
-    el.addEventListener("pointerdown", onDown, { capture: true });
-    el.addEventListener("pointerup", onUp, { capture: true });
-    el.addEventListener("pointercancel", onUp, { capture: true });
+    track.addEventListener("pointerdown", onDown, { capture: true });
+    track.addEventListener("pointermove", onMove, { capture: true });
+    track.addEventListener("pointerup", onUp, { capture: true });
+    track.addEventListener("pointercancel", onUp, { capture: true });
     return () => {
-      el.removeEventListener("pointerdown", onDown, { capture: true });
-      el.removeEventListener("pointerup", onUp, { capture: true });
-      el.removeEventListener("pointercancel", onUp, { capture: true });
+      track.removeEventListener("pointerdown", onDown, { capture: true });
+      track.removeEventListener("pointermove", onMove, { capture: true });
+      track.removeEventListener("pointerup", onUp, { capture: true });
+      track.removeEventListener("pointercancel", onUp, { capture: true });
     };
-  }, [onSliderPointerDown, onSliderPointerUp]);
+  }, []);
   // 9px visual handle, centered on corner (OFF=-4.5)
   const HANDLE = 9;
   const OFF = -4;
@@ -13626,15 +13647,27 @@ function SignSelectionOverlay({
             onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeStep(-1); }}
             style={szBtnStyle}
           >−</button>
-          <input
-            ref={sliderRef}
+          {/* Custom slider — avoids <input type="range"> shadow-DOM / Google Maps pointer-capture conflict */}
+          <div
+            ref={sliderTrackRef}
             data-handle="1"
-            type="range"
-            min={30} max={300} step={5}
-            value={sizePct ?? 100}
-            onChange={(e) => onSizeSet(Number(e.target.value))}
-            style={{ width: 72, cursor: "pointer", accentColor: "#2563EB", touchAction: "none" }}
-          />
+            style={{ width: 72, height: 20, cursor: "pointer", position: "relative", display: "flex", alignItems: "center", flexShrink: 0 }}
+          >
+            <div style={{ width: "100%", height: 4, background: "#CBD5E1", borderRadius: 2, position: "relative" }}>
+              <div style={{
+                position: "absolute", left: 0, height: "100%", borderRadius: 2,
+                width: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
+                background: "#2563EB",
+              }} />
+              <div style={{
+                position: "absolute", top: "50%", borderRadius: "50%",
+                left: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
+                transform: "translate(-50%, -50%)",
+                width: 12, height: 12, background: "#2563EB",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+              }} />
+            </div>
+          </div>
           <button
             data-handle="1"
             title="Larger"
