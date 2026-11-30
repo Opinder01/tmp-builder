@@ -12099,7 +12099,8 @@ height: pendingPictureTool.hPx * elementScale,
                                 }));
                               }}
                               onSizeSet={(pct) => {
-                                pushHistory();
+                                // No pushHistory here — slider fires onChange on every tick.
+                                // History is pushed by onSliderPointerUp (single entry per drag).
                                 setPlacedSigns((prev) => prev.map((s2) => {
                                   if (s2.id !== s.id) return s2;
                                   const dW = s2.defWPx ?? s2.wPx ?? DEFAULT_SIGN_WIDTH_PX;
@@ -12114,6 +12115,8 @@ height: pendingPictureTool.hPx * elementScale,
                                   s2.id !== s.id ? s2 : { ...s2, wPx: defW, hPx: defH }
                                 ));
                               }}
+                              onSliderPointerDown={() => lockMapInteractions(true)}
+                              onSliderPointerUp={() => { pushHistory(); lockMapInteractions(false); }}
                               onBeginMove={(clientPt) => {
                                 beginMoveSign(s.id, s.pos, clientPt);
                               }}
@@ -13406,6 +13409,8 @@ function SignSelectionOverlay({
   onSizeStep,
   onSizeSet,
   onSizeReset,
+  onSliderPointerDown,
+  onSliderPointerUp,
 }) {
   const borderColor = "#7C3AED";
   // 9px visual handle, centered on corner (OFF=-4.5)
@@ -13599,8 +13604,20 @@ function SignSelectionOverlay({
             min={30} max={300} step={5}
             value={sizePct ?? 100}
             onChange={(e) => onSizeSet(Number(e.target.value))}
-            onPointerDown={(e) => e.stopPropagation()}
-            style={{ width: 72, cursor: "pointer", accentColor: "#2563EB" }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.nativeEvent?.stopImmediatePropagation?.();
+              onSliderPointerDown?.();
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onSliderPointerUp?.();
+            }}
+            onPointerCancel={(e) => {
+              e.stopPropagation();
+              onSliderPointerUp?.();
+            }}
+            style={{ width: 72, cursor: "pointer", accentColor: "#2563EB", touchAction: "none" }}
           />
           <button
             data-handle="1"
