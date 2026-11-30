@@ -1003,84 +1003,39 @@ function DimensionSegment({
   b,
   opacity = 1,
   zIndex = 20,
-  scale = 1,
+  scale = 1,       // kept for API compatibility — no longer used for sizing
   pixelLen = null,
+  showTickA = true,
+  showTickB = true,
 }) {
-  // Scale line weight and arrows with zoom so they don't dominate when zoomed out.
-  // Clamped: min 0.5 (readable at low zoom), max 4 (not overwhelming at high zoom).
-  const s = Math.max(0.5, Math.min(4, scale));
-  const lineWeight = 0.9 * s;
-
-  const isShort = pixelLen != null && pixelLen < 24;
-
-  const baseOptions = {
-    strokeColor: "#111",
-    strokeOpacity: 0.9 * opacity,
-    strokeWeight: lineWeight,
+  const lineOptions = {
+    strokeColor: "#000000",
+    strokeOpacity: opacity,
+    strokeWeight: 1.5,
     clickable: false,
     zIndex,
-    strokeLinecap: "round",
   };
 
-  const arrowScale = 1.6 * s;
-  const arrowPath = window.google?.maps?.SymbolPath?.FORWARD_CLOSED_ARROW;
-
-  const arrowIcon = {
-    path: arrowPath,
-    fillColor: "#111",
-    fillOpacity: 1,
-    strokeWeight: 0,
-    scale: arrowScale,
+  // Engineering-style perpendicular tick: "M -1,0 1,0" in symbol space is
+  // perpendicular to the polyline direction (Google Maps symbol Y = forward).
+  const tickIcon = {
+    path: "M -1,0 1,0",
+    strokeColor: "#000000",
+    strokeOpacity: opacity,
+    strokeWeight: 1.5,
+    scale: 7, // 7 * 2 = 14 px total tick length
   };
 
-  function trimPoint(start, end, px) {
-    const dx = end.lng - start.lng;
-    const dy = end.lat - start.lat;
-    const len = Math.hypot(dx, dy);
-    if (!len) return start;
-
-    const t = Math.min(0.18, Math.max(0.02, px / 600));
-    return {
-      lat: start.lat + dy * t,
-      lng: start.lng + dx * t,
-    };
-  }
-
-  if (isShort) {
-    // Short span: just a clean line — leader line + label are handled by the caller
-    return <PolylineF path={[a, b]} options={baseOptions} />;
-  }
-
-  // Trim a little space so arrows sit neatly at the ends
-  const trimPx = 5;
-  const a2 = trimPoint(a, b, trimPx);
-  const b2 = trimPoint(b, a, trimPx);
+  const icons = [
+    showTickA && { icon: tickIcon, offset: "0%" },
+    showTickB && { icon: tickIcon, offset: "100%" },
+  ].filter(Boolean);
 
   return (
-    <>
-      {/* trimmed center line */}
-      <PolylineF path={[a2, b2]} options={baseOptions} />
-
-      {/* arrow at B */}
-      <PolylineF
-        path={[a2, b]}
-        options={{
-          ...baseOptions,
-          strokeOpacity: 0,
-          icons: [{ icon: arrowIcon, offset: "100%" }],
-        }}
-      />
-
-      {/* arrow at A */}
-      <PolylineF
-        path={[b2, a]}
-        options={{
-          ...baseOptions,
-          strokeOpacity: 0,
-          icons: [{ icon: arrowIcon, offset: "100%" }],
-        }}
-      />
-    </>
+    <PolylineF
+      path={[a, b]}
+      options={{ ...lineOptions, icons }}
+    />
   );
 }
 function SmallDimensionSegment({
@@ -1090,22 +1045,15 @@ function SmallDimensionSegment({
   zIndex = 20,
   scale = 1,
 }) {
-  const baseOptions = {
-    strokeColor: "#111",
-    strokeOpacity: 0.8 * opacity,
-    // Simple clean line for small distance marker – no arrows, no ticks.
-    // Keep a slightly thinner but constant stroke so it reads well at any zoom.
-    strokeWeight: 1.1,
-    clickable: false,
-    zIndex,
-    strokeLinecap: "round",
-  };
-
   return (
     <PolylineF
       path={[a, b]}
       options={{
-        ...baseOptions,
+        strokeColor: "#000000",
+        strokeOpacity: opacity,
+        strokeWeight: 1.5,
+        clickable: false,
+        zIndex,
       }}
     />
   );
@@ -1171,9 +1119,11 @@ function MeasureLabel({
   opacity,
   display: "inline-block",
   userSelect: "none",
+  WebkitFontSmoothing: "antialiased",
+  MozOsxFontSmoothing: "grayscale",
 }}
       >
-        
+
         {!isEditing ? (
           text
         ) : (
@@ -4205,11 +4155,10 @@ async function exportSelectionToPdf(boundsOverride = null, rectOverride = null) 
       };
     };
 
-    const lineW_mm  = 0.2;   // dimension line weight
-    const arrowL_mm = 1.5;   // arrowhead length
-    const arrowH_mm = 0.63;  // arrowhead half-width (≈0.42 × length)
+    const lineW_mm   = 0.3;   // dimension line weight (≈1.5 px)
+    const tickHalf_mm = 1.5; // perpendicular tick half-length each side
 
-    const drawMeasSegmentPdf = (aLL, bLL, text) => {
+    const drawMeasSegmentPdf = (aLL, bLL, text, drawTickA = true, drawTickB = true) => {
       const aMm = toPdf(project(aLL));
       const bMm = toPdf(project(bLL));
       if (!aMm || !bMm) return;
@@ -4218,20 +4167,21 @@ async function exportSelectionToPdf(boundsOverride = null, rectOverride = null) 
       const len = Math.hypot(dx, dy);
       if (len < 0.8) return;
 
+      // Perpendicular unit vector
       const ux = dx / len, uy = dy / len;
-      const L = arrowL_mm, H = arrowH_mm;
+      const px = -uy, py = ux;
+      const H = tickHalf_mm;
 
-      // Dimension line trimmed so endpoints meet arrowhead tips
-      pdf.setDrawColor(17, 17, 17);
+      // Full-length dimension line (no trim — ticks are perpendicular, not inline)
+      pdf.setDrawColor(0, 0, 0);
       pdf.setLineWidth(lineW_mm);
       pdf.setLineDashPattern([], 0);
-      pdf.line(aMm.x + ux * L, aMm.y + uy * L, bMm.x - ux * L, bMm.y - uy * L);
+      pdf.line(aMm.x, aMm.y, bMm.x, bMm.y);
 
-      // Arrowhead at B — tip at bMm, base extends toward A
-      pdf.setFillColor(17, 17, 17);
-      pdf.lines([[-ux * L - uy * H, -uy * L + ux * H], [2 * uy * H, -2 * ux * H]], bMm.x, bMm.y, [1, 1], "F", true);
-      // Arrowhead at A — tip at aMm, base extends toward B
-      pdf.lines([[ux * L + uy * H, uy * L - ux * H], [-2 * uy * H, 2 * ux * H]], aMm.x, aMm.y, [1, 1], "F", true);
+      // Engineering tick at A
+      if (drawTickA) pdf.line(aMm.x + px * H, aMm.y + py * H, aMm.x - px * H, aMm.y - py * H);
+      // Engineering tick at B
+      if (drawTickB) pdf.line(bMm.x + px * H, bMm.y + py * H, bMm.x - px * H, bMm.y - py * H);
 
       // Label: horizontal white box at midpoint
       if (!text) return;
@@ -4263,15 +4213,18 @@ async function exportSelectionToPdf(boundsOverride = null, rectOverride = null) 
         if (!aLL || !bLL) continue;
         const d = distMetersLL(aLL, bLL);
         if (d < 0.1) continue;
-        drawMeasSegmentPdf(aLL, bLL, m.labelOverride ?? formatMeters(d));
+        drawMeasSegmentPdf(aLL, bLL, m.labelOverride ?? formatMeters(d), true, true);
       } else if (m.mode === "combined") {
+        const lastSeg = path.length - 2;
         for (let i = 0; i < path.length - 1; i++) {
           const aLL = toPlainLL(path[i]);
           const bLL = toPlainLL(path[i + 1]);
           if (!aLL || !bLL) continue;
           const d = distMetersLL(aLL, bLL);
           if (d < 0.1) continue;
-          drawMeasSegmentPdf(aLL, bLL, (m.segOverrides?.[i]) ?? formatMeters(d));
+          // Each segment draws its A-end tick; only the last segment draws the B-end tick.
+          // This ensures one tick per shared connecting point — no duplicates.
+          drawMeasSegmentPdf(aLL, bLL, (m.segOverrides?.[i]) ?? formatMeters(d), true, i === lastSeg);
         }
       }
     }
@@ -10883,6 +10836,7 @@ onUnmount={(polygon) => {
                     clickable: false, zIndex: 29,
                     icons: [{ icon: { path: "M 0,0 0,1", strokeColor: "#111", strokeOpacity: 0.6, scale: 3 }, offset: "100%" }],
                   };
+                  const lastSeg = path.length - 2;
                   for (let i = 0; i < path.length - 1; i++) {
                     const a = path[i];
                     const b = path[i + 1];
@@ -10897,7 +10851,7 @@ onUnmount={(polygon) => {
                     const displayText = (m.segOverrides && m.segOverrides[i]) ?? formatMeters(d);
                     segs.push(
                       <React.Fragment key={`${m.id}_seg_${i}`}>
-                        <DimensionSegment a={a} b={b} opacity={1} scale={measureScale} pixelLen={pxLen} />
+                        <DimensionSegment a={a} b={b} opacity={1} scale={measureScale} pixelLen={pxLen} showTickA={true} showTickB={i === lastSeg} />
                         {useLeader && <PolylineF path={[midPt, labelPos]} options={leaderOpts} />}
                         <MeasureLabel
                           position={labelPos}
@@ -10960,6 +10914,7 @@ onUnmount={(polygon) => {
                       const pts = measPreviewPath;
                       const segs = [];
                       const leaderOpts = { strokeColor: "#111", strokeOpacity: 0.6, strokeWeight: 0.8, clickable: false, zIndex: 29 };
+                      const lastSeg = pts.length - 2;
                       for (let i = 0; i < pts.length - 1; i++) {
                         const a = pts[i];
                         const b = pts[i + 1];
@@ -10973,7 +10928,7 @@ onUnmount={(polygon) => {
                           : getMeasLabelPlacement(a, b, 6);
                         segs.push(
                           <React.Fragment key={`meas_preview_seg_${i}`}>
-                            <DimensionSegment a={a} b={b} opacity={1} zIndex={30} scale={measureScale} pixelLen={pxLen} />
+                            <DimensionSegment a={a} b={b} opacity={1} zIndex={30} scale={measureScale} pixelLen={pxLen} showTickA={true} showTickB={i === lastSeg} />
                             {useLeader && <PolylineF path={[midPt, labelPos]} options={leaderOpts} />}
                             <MeasureLabel position={labelPos} text={formatMeters(d)} fontScale={measureScale} rotateDeg={rotateDeg} />
                           </React.Fragment>
