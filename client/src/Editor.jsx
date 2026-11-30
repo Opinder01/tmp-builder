@@ -13417,12 +13417,15 @@ function SignSelectionOverlay({
   React.useEffect(() => {
     const el = sliderRef.current;
     if (!el) return;
-    // Capture-phase listener fires before Google Maps' bubble-phase listeners.
-    // stopImmediatePropagation() prevents Google Maps from ever seeing this
-    // pointerdown, so it never claims pointer capture and the native range
-    // thumb drag works correctly.
+    // Google Maps has capture-phase listeners on ancestor divs that fire BEFORE
+    // this element's listeners and may call preventDefault(), which blocks the
+    // browser's implicit pointer-capture for the range thumb drag.
+    // Fix: stopImmediatePropagation() stops the bubble phase (so Google Maps
+    // bubble listeners never fire), AND we explicitly call setPointerCapture()
+    // so the range input owns the pointer regardless of what ancestors did.
     const onDown = (e) => {
       e.stopImmediatePropagation();
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
       onSliderPointerDown?.();
     };
     const onUp = (e) => {
