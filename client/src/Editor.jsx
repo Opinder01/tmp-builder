@@ -10304,6 +10304,7 @@ draggingCursor:
               boxShadow: "0 1px 4px rgba(0,0,0,0.35)",
             }}
             onPointerDown={(ev) => {
+              if (ev.button !== 0) return;
               ev.stopPropagation();
               ev.preventDefault();
               lockMapInteractions(true);
@@ -10328,6 +10329,7 @@ draggingCursor:
                 fontSize: 9, color: "#fff", fontWeight: 900, userSelect: "none",
               }}
               onPointerDown={(ev) => {
+                if (ev.button !== 0) return;
                 ev.stopPropagation();
                 ev.preventDefault();
                 lockMapInteractions(true);
@@ -10866,6 +10868,7 @@ onUnmount={(polygon) => {
                         userSelect: "none",
                       }}
                       onMouseDown={(e) => {
+                        if (e.button !== 0) return;
                         e.preventDefault();
                         e.stopPropagation();
                         toolElementSelectionGuardRef.current = true;
@@ -10925,6 +10928,7 @@ onUnmount={(polygon) => {
                         userSelect: "none",
                       }}
                       onMouseDown={(e) => {
+                        if (e.button !== 0) return;
                         e.preventDefault();
                         e.stopPropagation();
                         toolElementSelectionGuardRef.current = true;
@@ -11035,6 +11039,7 @@ onUnmount={(polygon) => {
         }}
         
         onMouseDown={(e) => {
+          if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
           toolElementSelectionGuardRef.current = true;
@@ -11541,6 +11546,7 @@ height: pendingPictureTool.hPx * elementScale,
           overflow: "visible", // IMPORTANT: allow rotate handle
         }}
         onMouseDown={(e) => {
+          if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
           toolElementSelectionGuardRef.current = true;
@@ -11658,6 +11664,7 @@ height: pendingPictureTool.hPx * elementScale,
   >
   <div
   onMouseDown={(e) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     toolElementSelectionGuardRef.current = true;
@@ -11895,6 +11902,7 @@ height: pendingPictureTool.hPx * elementScale,
                                   pointerEvents: "auto",
                                 }}
                                 onPointerDown={(ev) => {
+                                  if (ev.button !== 0) return;
                                   ev.preventDefault();
                                   ev.stopPropagation();
                                   ev.currentTarget.setPointerCapture?.(ev.pointerId);
@@ -12019,6 +12027,7 @@ height: pendingPictureTool.hPx * elementScale,
                             onSelectSign(s.id);
                           }}
                           onPointerDown={(ev) => {
+                            if (ev.button !== 0) return;
                             ev.preventDefault();
                             ev.stopPropagation();
                             ev.currentTarget.setPointerCapture?.(ev.pointerId);
@@ -12386,6 +12395,7 @@ height: pendingPictureTool.hPx * elementScale,
                             openSelectionMenu(ev.clientX, ev.clientY, "arrow", arrow.id, arrow.arrowId ?? "arrow");
                           }}
                           onPointerDown={(ev) => {
+                            if (ev.button !== 0) return;
                             ev.preventDefault(); ev.stopPropagation();
                             ev.currentTarget.setPointerCapture?.(ev.pointerId);
                             setSelectedEntity({ kind: "arrow", id: arrow.id });
@@ -13439,6 +13449,7 @@ function SignSelectionOverlay({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         if (e.target?.dataset?.handle === "1") return;
         e.preventDefault();
         e.stopPropagation();
@@ -13479,6 +13490,7 @@ function SignSelectionOverlay({
             justifyContent: "center",
           }}
           onPointerDown={(e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
             e.stopPropagation();
             e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -13533,6 +13545,7 @@ function SignSelectionOverlay({
             userSelect: "none",
           }}
           onPointerDown={(e) => {
+            if (e.button !== 0) return;
             e.preventDefault();
             e.stopPropagation();
             e.currentTarget.setPointerCapture?.(e.pointerId);
