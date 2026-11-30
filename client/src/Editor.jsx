@@ -12099,14 +12099,15 @@ height: pendingPictureTool.hPx * elementScale,
                                 }));
                               }}
                               onSizeSet={(pct) => {
-                                // No pushHistory here — slider fires onChange on every tick.
-                                // History is pushed by onSliderPointerUp (single entry per drag).
+                                // Called once per drag (on pointerup). pushHistory is in
+                                // onSliderPointerUp. Store defWPx/defHPx so sizePct never
+                                // drifts back to 100% on subsequent renders.
                                 setPlacedSigns((prev) => prev.map((s2) => {
                                   if (s2.id !== s.id) return s2;
                                   const dW = s2.defWPx ?? s2.wPx ?? DEFAULT_SIGN_WIDTH_PX;
                                   const dH = s2.defHPx ?? s2.hPx ?? DEFAULT_SIGN_HEIGHT_PX;
                                   const factor = Math.max(0.3, Math.min(3.0, pct / 100));
-                                  return { ...s2, wPx: Math.round(dW * factor), hPx: Math.round(dH * factor) };
+                                  return { ...s2, defWPx: dW, defHPx: dH, wPx: Math.round(dW * factor), hPx: Math.round(dH * factor) };
                                 }));
                               }}
                               onSizeReset={() => {
@@ -13413,16 +13414,18 @@ function SignSelectionOverlay({
   onSliderPointerUp,
 }) {
   const borderColor = "#7C3AED";
-  const sliderTrackRef = React.useRef(null);
-  const sliderDragRef = React.useRef(false);
-  // Keep latest callbacks in a ref so effects only run once (no stale-closure issues)
+  const sliderTrackRef  = React.useRef(null);
+  const sliderFillRef   = React.useRef(null);
+  const sliderThumbRef  = React.useRef(null);
+  const sliderPctRef    = React.useRef(null);
+  const sizePanelRef    = React.useRef(null);
+  // Keep latest callbacks + sizePct in a ref so the effect runs only once.
   const sliderCbRef = React.useRef({});
-  sliderCbRef.current = { onSliderPointerDown, onSliderPointerUp, onSizeSet };
+  sliderCbRef.current = { onSliderPointerDown, onSliderPointerUp, onSizeSet, sizePct };
 
   React.useEffect(() => {
     const MIN = 30, MAX = 300, STEP = 5;
-    // Always read sliderTrackRef.current so we get the latest DOM node even if
-    // React remounts the slider div after a size-change re-render.
+
     const getVal = (clientX) => {
       const el = sliderTrackRef.current;
       if (!el) return null;
@@ -13431,43 +13434,73 @@ function SignSelectionOverlay({
       return Math.round((MIN + pct * (MAX - MIN)) / STEP) * STEP;
     };
 
-    // pointerdown on the track (capture phase — fires before Google Maps ancestors)
+    // Update the slider's visual elements directly in the DOM so React never
+    // has to re-render during a drag (which would remount elements, losing the drag).
+    const setSliderVisual = (val) => {
+      const fillPct = Math.max(0, Math.min(100, (val - MIN) / (MAX - MIN) * 100));
+      if (sliderFillRef.current)  sliderFillRef.current.style.width = fillPct + "%";
+      if (sliderThumbRef.current) sliderThumbRef.current.style.left  = fillPct + "%";
+      if (sliderPctRef.current)   sliderPctRef.current.textContent   = val + "%";
+    };
+
     const onDown = (e) => {
       const track = sliderTrackRef.current;
-      if (!track || e.button !== 0) return;
-      if (!track.contains(e.target)) return;
+      if (!track || e.button !== 0 || !track.contains(e.target)) return;
       e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault();
-      sliderDragRef.current = true;
-      sliderCbRef.current.onSliderPointerDown?.();
-      const v = getVal(e.clientX);
-      if (v !== null) sliderCbRef.current.onSizeSet?.(v);
 
-      // Track via document-level listeners so a slider remount cannot kill the drag.
-      // Document capture fires before ALL other listeners, including Google Maps.
+      // Record the sign's outer div so we can apply a live scale transform
+      // during the drag without touching React state at all.
+      const signDiv = track.closest("[data-sign-id]");
+      const origTransform = signDiv ? (signDiv.style.transform || "") : "";
+      const startPct = sliderCbRef.current.sizePct ?? 100;
+      let pendingVal = null;
+
+      sliderCbRef.current.onSliderPointerDown?.();
+
+      const applyLive = (val) => {
+        pendingVal = val;
+        setSliderVisual(val);
+        if (signDiv) {
+          // Scale the whole sign div (image + selection handles) while keeping rotation.
+          const factor = val / startPct;
+          const baseXf = origTransform.replace(/\s*scale\([^)]*\)/g, "").trim();
+          signDiv.style.transform = baseXf ? baseXf + " scale(" + factor + ")" : "scale(" + factor + ")";
+          // Counter-scale the size panel so it stays readable at any sign size.
+          if (sizePanelRef.current) {
+            sizePanelRef.current.style.transform = "translateX(-50%) scale(" + (1 / factor) + ")";
+          }
+        }
+      };
+
+      const v = getVal(e.clientX);
+      if (v !== null) applyLive(v);
+
       const onDocMove = (me) => {
-        if (!sliderDragRef.current) return;
         me.stopPropagation(); me.stopImmediatePropagation();
         const v2 = getVal(me.clientX);
-        if (v2 !== null) sliderCbRef.current.onSizeSet?.(v2);
+        if (v2 !== null) applyLive(v2);
       };
+
       const onDocUp = (ue) => {
-        if (!sliderDragRef.current) return;
         ue.stopPropagation(); ue.stopImmediatePropagation();
-        sliderDragRef.current = false;
+        // Restore transforms — React will set them correctly on the next render.
+        if (signDiv)              signDiv.style.transform = origTransform;
+        if (sizePanelRef.current) sizePanelRef.current.style.transform = "translateX(-50%)";
+        // Commit the final value as a single React state update (one undo entry).
+        if (pendingVal !== null)  sliderCbRef.current.onSizeSet?.(pendingVal);
         sliderCbRef.current.onSliderPointerUp?.();
-        document.removeEventListener("pointermove", onDocMove, { capture: true });
-        document.removeEventListener("pointerup",   onDocUp,   { capture: true });
-        document.removeEventListener("pointercancel", onDocUp, { capture: true });
+        document.removeEventListener("pointermove",   onDocMove, { capture: true });
+        document.removeEventListener("pointerup",     onDocUp,   { capture: true });
+        document.removeEventListener("pointercancel", onDocUp,   { capture: true });
       };
-      document.addEventListener("pointermove", onDocMove, { capture: true });
-      document.addEventListener("pointerup",   onDocUp,   { capture: true });
-      document.addEventListener("pointercancel", onDocUp, { capture: true });
+
+      document.addEventListener("pointermove",   onDocMove, { capture: true });
+      document.addEventListener("pointerup",     onDocUp,   { capture: true });
+      document.addEventListener("pointercancel", onDocUp,   { capture: true });
     };
 
     document.addEventListener("pointerdown", onDown, { capture: true });
-    return () => {
-      document.removeEventListener("pointerdown", onDown, { capture: true });
-    };
+    return () => document.removeEventListener("pointerdown", onDown, { capture: true });
   }, []);
   // 9px visual handle, centered on corner (OFF=-4.5)
   const HANDLE = 9;
@@ -13626,6 +13659,7 @@ function SignSelectionOverlay({
       {/* Size control panel */}
       {onSizeStep && (
         <div
+          ref={sizePanelRef}
           className="no-print"
           data-sign-interactive="1"
           style={{
@@ -13654,25 +13688,32 @@ function SignSelectionOverlay({
             onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeStep(-1); }}
             style={szBtnStyle}
           >−</button>
-          {/* Custom slider — avoids <input type="range"> shadow-DOM / Google Maps pointer-capture conflict */}
+          {/* Custom div slider — avoids <input type="range"> shadow-DOM / Google Maps pointer-capture conflict.
+              Fill/thumb positions are driven by DOM refs during drag (no React re-render mid-drag). */}
           <div
             ref={sliderTrackRef}
             data-handle="1"
             style={{ width: 72, height: 20, cursor: "pointer", position: "relative", display: "flex", alignItems: "center", flexShrink: 0 }}
           >
             <div style={{ width: "100%", height: 4, background: "#CBD5E1", borderRadius: 2, position: "relative" }}>
-              <div style={{
-                position: "absolute", left: 0, height: "100%", borderRadius: 2,
-                width: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
-                background: "#2563EB",
-              }} />
-              <div style={{
-                position: "absolute", top: "50%", borderRadius: "50%",
-                left: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
-                transform: "translate(-50%, -50%)",
-                width: 12, height: 12, background: "#2563EB",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
-              }} />
+              <div
+                ref={sliderFillRef}
+                style={{
+                  position: "absolute", left: 0, height: "100%", borderRadius: 2,
+                  width: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
+                  background: "#2563EB",
+                }}
+              />
+              <div
+                ref={sliderThumbRef}
+                style={{
+                  position: "absolute", top: "50%", borderRadius: "50%",
+                  left: `${Math.max(0, Math.min(100, ((sizePct ?? 100) - 30) / 270 * 100))}%`,
+                  transform: "translate(-50%, -50%)",
+                  width: 12, height: 12, background: "#2563EB",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                }}
+              />
             </div>
           </div>
           <button
@@ -13681,7 +13722,10 @@ function SignSelectionOverlay({
             onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeStep(1); }}
             style={szBtnStyle}
           >+</button>
-          <span style={{ fontSize: 11, fontWeight: 600, color: "#1E293B", minWidth: 34, textAlign: "center" }}>
+          <span
+            ref={sliderPctRef}
+            style={{ fontSize: 11, fontWeight: 600, color: "#1E293B", minWidth: 34, textAlign: "center" }}
+          >
             {sizePct ?? 100}%
           </span>
           <button
