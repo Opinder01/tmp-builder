@@ -4,6 +4,14 @@ import { flushSync } from "react-dom";
 import { jsPDF } from "jspdf";
 import { useNavigate, useLocation } from "react-router-dom";
 import AiAssistant from "./AiAssistant";
+import {
+  Undo2, Redo2, ZoomIn, ZoomOut, LocateFixed,
+  Cone, Signpost, Ruler, PenLine, ArrowRight, Route,
+  LayoutList, ClipboardList, FileText, Compass, SlidersHorizontal,
+  TextCursorInput, Minus, Square, Type, Table2, Image as ImageIcon,
+  FilePlus, FolderOpen, Save as SaveIcon, Printer, Download, Share2,
+  ChevronDown, ChevronUp, Plus,
+} from "lucide-react";
 
 
 
@@ -1788,6 +1796,7 @@ const getPixelLen = (a, b) => {
   /* ================= MENU / RIBBON ================= */
   const [activeTab, setActiveTab] = useState("View");
   const [openFileMenu, setOpenFileMenu] = useState(false);
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const fileMenuRef = useRef(null);
   // ✅ Close File menu when clicking OR right-clicking outside
 useEffect(() => {
@@ -8786,285 +8795,152 @@ const tileIconStyle = {
 )}
 
       {/* ================= TOP MENU TABS ================= */}
-      <header className="no-print" style={{ background: "#f5f5f5", borderBottom: "1px solid #ddd" }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            padding: "8px 12px",
-            gap: 10,
-            position: "relative",
-          }}
-        >
-          <div
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    position: "relative",
-    zIndex: 200000,
-    pointerEvents: "auto",
-  }}
->
+      <header className="no-print" style={{ background: "#FFFFFF", borderBottom: "1px solid #E2E8F0", fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", flexShrink: 0 }}>
+        {/* ── NAV BAR ── */}
+        <div style={{ display: "flex", alignItems: "center", height: 46, padding: "0 10px", gap: 0, position: "relative" }}>
+          {/* Logo */}
+          <img src="/logo.png" alt="TMP Builder" className="no-print" style={{ height: 26, width: "auto", objectFit: "contain", flexShrink: 0, marginRight: 8 }} />
+          <div style={{ width: 1, height: 20, background: "#E2E8F0", marginRight: 8, flexShrink: 0 }} />
 
+          {/* Quick access: Undo / Redo / Save */}
+          <div style={{ display: "flex", alignItems: "center", gap: 1, marginRight: 6 }}>
+            <NavQuickBtn title="Undo (Ctrl+Z)" onClick={doUndo}><Undo2 size={15} /></NavQuickBtn>
+            <NavQuickBtn title="Redo (Ctrl+Y)" onClick={doRedo}><Redo2 size={15} /></NavQuickBtn>
+            <NavQuickBtn title="Save As" onClick={() => { setSaveAsName(""); setSaveAsOpen(true); }}><SaveIcon size={15} /></NavQuickBtn>
+          </div>
+          <div style={{ width: 1, height: 20, background: "#E2E8F0", margin: "0 8px", flexShrink: 0 }} />
+
+          {/* File + nav tabs */}
+          <div style={{ display: "flex", alignItems: "center", gap: 2, position: "relative", zIndex: 200000, pointerEvents: "auto" }}>
             <div ref={fileMenuRef} style={{ position: "relative" }}>
-              <TabButton
-                label="File"
-                active={openFileMenu}
-                onClick={() => clickTab("File")}
-              />
+              <TabButton label="File" active={openFileMenu} onClick={() => clickTab("File")} />
               {openFileMenu && (
                 <Dropdown>
-  <DropItem
-    label="New TMP"
-    onClick={() => {
-      setOpenFileMenu(false);
-      window.open("/dashboard?tab=new", "_blank", "noopener,noreferrer");
-    }}
-  />
-
-  <DropItem
-    label="Open"
-    onClick={() => {
-      setOpenFileMenu(false);
-      window.open("/dashboard?tab=open", "_blank", "noopener,noreferrer");
-    }}
-  />
-
-  <DropItem
-    label="Save As"
-    onClick={() => {
-      setOpenFileMenu(false);
-      setSaveAsName("");
-      setSaveAsOpen(true);
-    }}
-  />
-
-  <Divider />
-  <DropItem
-    label="Print"
-    onClick={() => {
-      setOpenFileMenu(false);
-      window.print();
-    }}
-  />
-  <DropItem
-  label="Export to PDF"
-  onClick={() => {
-    setOpenFileMenu(false);
-    beginExportToPdf();
-  }}
-/>
-  <Divider />
-  <DropItem
-    label="Share"
-    onClick={() => {
-      setOpenFileMenu(false);
-      setShareModalOpen(true);
-    }}
-  />
-</Dropdown>
-
+                  <DropItem icon={FilePlus} label="New TMP" onClick={() => { setOpenFileMenu(false); window.open("/dashboard?tab=new", "_blank", "noopener,noreferrer"); }} />
+                  <DropItem icon={FolderOpen} label="Open" onClick={() => { setOpenFileMenu(false); window.open("/dashboard?tab=open", "_blank", "noopener,noreferrer"); }} />
+                  <DropItem icon={SaveIcon} label="Save As" shortcut="Ctrl+S" onClick={() => { setOpenFileMenu(false); setSaveAsName(""); setSaveAsOpen(true); }} />
+                  <Divider />
+                  <DropItem icon={Printer} label="Print" shortcut="Ctrl+P" onClick={() => { setOpenFileMenu(false); window.print(); }} />
+                  <DropItem icon={Download} label="Export to PDF" onClick={() => { setOpenFileMenu(false); beginExportToPdf(); }} />
+                  <Divider />
+                  <DropItem icon={Share2} label="Share" onClick={() => { setOpenFileMenu(false); setShareModalOpen(true); }} />
+                </Dropdown>
               )}
             </div>
-
             <TabButton label="Edit" active={activeTab === "Edit"} onClick={() => clickTab("Edit")} />
             <TabButton label="View" active={activeTab === "View"} onClick={() => clickTab("View")} />
-            <TabButton
-              label="Plan Elements"
-              active={activeTab === "Plan Elements"}
-              onClick={() => clickTab("Plan Elements")}
-            />
+            <TabButton label="Plan Elements" active={activeTab === "Plan Elements"} onClick={() => clickTab("Plan Elements")} />
             <TabButton label="Tools" active={activeTab === "Tools"} onClick={() => clickTab("Tools")} />
             <TabButton label="Insert" active={activeTab === "Insert"} onClick={() => clickTab("Insert")} />
           </div>
 
           <div style={{ flex: 1 }} />
 
-          {/* Zoom slider */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 12, color: "#333", fontWeight: 600, whiteSpace: "nowrap" }}>Zoom</span>
-            <button
-              title="Zoom Out"
-              onClick={zoomOut}
-              style={{ ...iconBtn, padding: "4px 8px", fontWeight: 700, fontSize: 14, lineHeight: 1 }}
-            >−</button>
+          {/* Zoom controls */}
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <span style={{ fontSize: 12, color: "#94A3B8", fontWeight: 500, whiteSpace: "nowrap" }}>Zoom</span>
+            <button title="Zoom Out" onClick={zoomOut}
+              style={{ border: "none", background: "transparent", color: "#1E293B", cursor: "pointer", padding: "2px 4px", display: "grid", placeItems: "center", borderRadius: 4 }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#F1F5F9")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            ><Minus size={14} /></button>
             <input
               type="range"
               className="zoom-slider"
-              min={10}
-              max={22}
-              step={0.1}
+              min={10} max={22} step={0.1}
               value={mapView.zoom ?? 18}
-              onChange={(e) => {
-                const map = mapRef.current;
-                if (map) map.setZoom(Number(e.target.value));
-              }}
-              style={{
-                width: 130,
-                "--zoom-pct": `${(((mapView.zoom ?? 18) - 10) / 12) * 100}%`,
-              }}
+              onChange={(e) => { const map = mapRef.current; if (map) map.setZoom(Number(e.target.value)); }}
+              style={{ width: 110, "--zoom-pct": `${(((mapView.zoom ?? 18) - 10) / 12) * 100}%` }}
             />
-            <button
-              title="Zoom In"
-              onClick={zoomIn}
-              style={{ ...iconBtn, padding: "4px 8px", fontWeight: 700, fontSize: 14, lineHeight: 1 }}
-            >+</button>
-            <span style={{ fontSize: 12, color: "#2563eb", fontWeight: 700, minWidth: 26, textAlign: "right" }}>
+            <button title="Zoom In" onClick={zoomIn}
+              style={{ border: "none", background: "transparent", color: "#1E293B", cursor: "pointer", padding: "2px 4px", display: "grid", placeItems: "center", borderRadius: 4 }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#F1F5F9")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            ><Plus size={14} /></button>
+            <span style={{ fontSize: 12, color: "#2563EB", fontWeight: 700, minWidth: 32, textAlign: "right" }}>
               {Math.round((mapView.zoom ?? 18) * 10) / 10}×
             </span>
+            <button title="Reset to Location" onClick={resetToLocation}
+              style={{ border: "1px solid #E2E8F0", background: "#fff", color: "#1E293B", cursor: "pointer", padding: "3px 8px", borderRadius: 4, fontSize: 12, fontWeight: 500, fontFamily: "Inter, sans-serif", display: "flex", alignItems: "center", gap: 4, marginLeft: 2 }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#F1F5F9")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "#fff")}
+            ><LocateFixed size={13} /> Reset</button>
           </div>
-          <button title="Reset" style={iconBtn} onClick={resetToLocation}>Reset</button>
 
-          <div style={{ marginLeft: 8, fontSize: 12, color: "#666" }}>Editor</div>
+          <div style={{ width: 1, height: 20, background: "#E2E8F0", margin: "0 8px", flexShrink: 0 }} />
+
+          {/* Collapse ribbon toggle */}
+          <button
+            type="button"
+            title={ribbonCollapsed ? "Show Toolbar" : "Hide Toolbar"}
+            onClick={() => setRibbonCollapsed(v => !v)}
+            style={{ border: "none", background: "transparent", cursor: "pointer", padding: 4, display: "grid", placeItems: "center", color: "#94A3B8", borderRadius: 4 }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "#F1F5F9")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            {ribbonCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+          </button>
         </div>
 
-        {showRibbon && (
-          <div
-            style={{
-              borderTop: "1px solid #e5e5e5",
-              background: "#fafafa",
-              padding: "10px 12px",
-              display: "flex",
-              gap: 18,
-              flexWrap: "wrap",
-              alignItems: "center",
-            }}
-          >
+        {/* ── RIBBON ── */}
+        {showRibbon && !ribbonCollapsed && (
+          <div style={{ borderTop: "1px solid #E2E8F0", background: "#F8FAFC", padding: "4px 10px", display: "flex", gap: 0, alignItems: "flex-start", minHeight: 68, overflowX: "auto" }}>
             {activeTab === "Plan Elements" && (
               <RibbonGroup>
-                <RibbonTextButton label="Cones" active={isConesToolActive} onClick={isConesToolActive ? deactivateAllTools : openConesTool} variant="outline" />
-<RibbonTextButton label="Signs" active={isSignsToolActive} onClick={isSignsToolActive ? deactivateAllTools : openSignsTool} variant="outline" />
-<RibbonTextButton label="Measurements" active={isMeasToolActive} onClick={isMeasToolActive ? deactivateAllTools : openMeasTool} variant="outline" />
-<RibbonTextButton label="Work Area" active={activeTool === "work_area"} onClick={activeTool === "work_area" ? deactivateAllTools : openWorkAreaTool} variant="outline" />
-<RibbonTextButton label="Arrow" active={isArrowToolActive} onClick={isArrowToolActive ? deactivateAllTools : openArrowTool} variant="outline" />
-<RibbonTextButton label="Roads" active={activeTool === "roads"} onClick={activeTool === "roads" ? deactivateAllTools : openRoadsTool} variant="outline" />
-
-
+                <RibbonIconButton icon={Cone} label="Cones" active={isConesToolActive} onClick={isConesToolActive ? deactivateAllTools : openConesTool} />
+                <RibbonIconButton icon={Signpost} label="Signs" active={isSignsToolActive} onClick={isSignsToolActive ? deactivateAllTools : openSignsTool} />
+                <RibbonIconButton icon={Ruler} label="Measurements" active={isMeasToolActive} onClick={isMeasToolActive ? deactivateAllTools : openMeasTool} />
+                <RibbonIconButton icon={PenLine} label="Work Area" active={activeTool === "work_area"} onClick={activeTool === "work_area" ? deactivateAllTools : openWorkAreaTool} />
+                <RibbonIconButton icon={ArrowRight} label="Arrow" active={isArrowToolActive} onClick={isArrowToolActive ? deactivateAllTools : openArrowTool} />
+                <RibbonIconButton icon={Route} label="Roads" active={activeTool === "roads"} onClick={activeTool === "roads" ? deactivateAllTools : openRoadsTool} />
               </RibbonGroup>
             )}
-
             {activeTab === "View" && (
               <>
                 <RibbonGroup>
-                  <RibbonTextButton label="Zoom In" onClick={zoomIn} />
-                  <RibbonTextButton label="Zoom Out" onClick={zoomOut} />
-                  <RibbonTextButton label="Reset to Location" onClick={resetToLocation} />
+                  <RibbonIconButton icon={ZoomIn} label="Zoom In" onClick={zoomIn} />
+                  <RibbonIconButton icon={ZoomOut} label="Zoom Out" onClick={zoomOut} />
+                  <RibbonIconButton icon={LocateFixed} label="Reset" onClick={resetToLocation} />
                 </RibbonGroup>
-              <RibbonGroup>
-  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-    <div style={{ fontSize: 12, color: "#333" }}>Map Layer</div>
-    <select
-      value={mapLayer}
-      onChange={(e) => setMapLayer(e.target.value)}
-      style={{
-        height: 28,
-        padding: "0 8px",
-        border: "1px solid #ccc",
-        borderRadius: 6,
-        background: "#fff",
-        fontSize: 12,
-      }}
-    >
-      <option value="roadmap">Google Roadmap</option>
-      <option value="satellite">Google Satellite</option>
-      <option value="hybrid">Google Hybrid</option>
-      
-      <option value="terrain">Google Terrain</option>
-    </select>
-  </div>
-</RibbonGroup>
-
-                
+                <RibbonGroup>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "4px 6px" }}>
+                    <div style={{ fontSize: 11, color: "#64748B", fontWeight: 500 }}>Map Layer</div>
+                    <select value={mapLayer} onChange={(e) => setMapLayer(e.target.value)}
+                      style={{ height: 26, padding: "0 8px", border: "1px solid #E2E8F0", borderRadius: 4, background: "#fff", fontSize: 12, color: "#1E293B", outline: "none" }}>
+                      <option value="roadmap">Roadmap</option>
+                      <option value="satellite">Satellite</option>
+                      <option value="hybrid">Hybrid</option>
+                      <option value="terrain">Terrain</option>
+                    </select>
+                  </div>
+                </RibbonGroup>
               </>
             )}
-
             {activeTab === "Edit" && (
               <RibbonGroup>
-                <RibbonTextButton label="Undo" onClick={doUndo} />
-                <RibbonTextButton label="Redo" onClick={doRedo} />
-
+                <RibbonIconButton icon={Undo2} label="Undo" tooltip="Undo (Ctrl+Z)" onClick={doUndo} />
+                <RibbonIconButton icon={Redo2} label="Redo" tooltip="Redo (Ctrl+Y)" onClick={doRedo} />
               </RibbonGroup>
             )}
-
             {activeTab === "Tools" && (
               <RibbonGroup>
-                <RibbonTextButton
-                  label="Legend Box"
-                  onClick={() => {
-                    setActiveTab("Tools");
-                    setActiveTool("legend");
-                    setConesPanelOpen(false);
-                    setMeasPanelOpen(false);
-                    setSignsPanelOpen(false);
-                  }}
-                />
-                <RibbonTextButton
-                  label="Manifest"
-                  onClick={() => {
-                    clearSelectionEverywhere();
-                    setActiveTab("Tools");
-                    setActiveTool("manifest");
-                    setConesPanelOpen(false);
-                    setMeasPanelOpen(false);
-                    setSignsPanelOpen(false);
-                  }}
-                />
-                <RibbonTextButton
-                  label="Title Box"
-                  onClick={() => {
-                    setActiveTab("Tools");
-                    setActiveTool("title");
-                    setConesPanelOpen(false);
-                    setMeasPanelOpen(false);
-                    setSignsPanelOpen(false);
-                  }}
-                />
-                <RibbonTextButton
-  label="North Arrow"
-  onClick={() => {
-    clearSelectionEverywhere();
-    setActiveTab("Tools");
-    setActiveTool("northArrow");
-    setConesPanelOpen(false);
-    setMeasPanelOpen(false);
-    setSignsPanelOpen(false);
-  }}
-/>
-
-                <RibbonTextButton
-  label="Scale"
-  onClick={() => {
-    setActiveTab("Tools");
-    setActiveTool("scale");
-    setConesPanelOpen(false);
-    setMeasPanelOpen(false);
-    setSignsPanelOpen(false);
-  }}
-/>
-
+                <RibbonIconButton icon={LayoutList} label="Legend Box" onClick={() => { setActiveTab("Tools"); setActiveTool("legend"); setConesPanelOpen(false); setMeasPanelOpen(false); setSignsPanelOpen(false); }} />
+                <RibbonIconButton icon={ClipboardList} label="Manifest" onClick={() => { clearSelectionEverywhere(); setActiveTab("Tools"); setActiveTool("manifest"); setConesPanelOpen(false); setMeasPanelOpen(false); setSignsPanelOpen(false); }} />
+                <RibbonIconButton icon={FileText} label="Title Box" onClick={() => { setActiveTab("Tools"); setActiveTool("title"); setConesPanelOpen(false); setMeasPanelOpen(false); setSignsPanelOpen(false); }} />
+                <RibbonIconButton icon={Compass} label="North Arrow" onClick={() => { clearSelectionEverywhere(); setActiveTab("Tools"); setActiveTool("northArrow"); setConesPanelOpen(false); setMeasPanelOpen(false); setSignsPanelOpen(false); }} />
+                <RibbonIconButton icon={SlidersHorizontal} label="Scale" onClick={() => { setActiveTab("Tools"); setActiveTool("scale"); setConesPanelOpen(false); setMeasPanelOpen(false); setSignsPanelOpen(false); }} />
               </RibbonGroup>
             )}
-
-          {activeTab === "Insert" && (
-  <RibbonGroup>
-    <RibbonTextButton label="Text Box" onClick={() => setActiveTool("insert:textbox")} />
-    <RibbonTextButton label="Line" onClick={() => setActiveTool("insert:line")} />
-    <RibbonTextButton label="Rectangle Box" onClick={() => setActiveTool("insert:rect")} />
-    <RibbonTextButton label="Text" onClick={() => setActiveTool("insert:text")} />
-
-    <RibbonTextButton label="Table" onClick={() => setActiveTool("insert:table")} />
-
-    <RibbonTextButton
-      label="Picture"
-      onClick={() => pictureInputRef.current?.click()}
-    />
-
-    
-  </RibbonGroup>
-)}
-
-
+            {activeTab === "Insert" && (
+              <RibbonGroup>
+                <RibbonIconButton icon={TextCursorInput} label="Text Box" onClick={() => setActiveTool("insert:textbox")} />
+                <RibbonIconButton icon={Minus} label="Line" onClick={() => setActiveTool("insert:line")} />
+                <RibbonIconButton icon={Square} label="Rectangle" onClick={() => setActiveTool("insert:rect")} />
+                <RibbonIconButton icon={Type} label="Text" onClick={() => setActiveTool("insert:text")} />
+                <RibbonIconButton icon={Table2} label="Table" onClick={() => setActiveTool("insert:table")} />
+                <RibbonIconButton icon={ImageIcon} label="Picture" onClick={() => pictureInputRef.current?.click()} />
+              </RibbonGroup>
+            )}
           </div>
         )}
       </header>
@@ -13268,6 +13144,20 @@ height: pendingPictureTool.hPx * elementScale,
       )}
       <AiAssistant />
       </main>
+      {/* ── STATUS BAR ── */}
+      <div className="no-print" style={{ height: 24, borderTop: "1px solid #E2E8F0", background: "#F8FAFC", display: "flex", alignItems: "center", padding: "0 12px", gap: 14, flexShrink: 0, overflow: "hidden", fontFamily: "Inter, sans-serif" }}>
+        <span style={{ fontSize: 11, color: "#64748B" }}>
+          {activeTool ? `Tool: ${activeTool.replace("insert:", "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}` : "No tool selected"}
+        </span>
+        <span style={{ fontSize: 11, color: "#CBD5E1" }}>|</span>
+        <span style={{ fontSize: 11, color: "#64748B" }}>Zoom: {Math.round((mapView.zoom ?? 18) * 10) / 10}</span>
+        {mapView.center && (
+          <>
+            <span style={{ fontSize: 11, color: "#CBD5E1" }}>|</span>
+            <span style={{ fontSize: 11, color: "#64748B" }}>{mapView.center.lat?.toFixed(5)}, {mapView.center.lng?.toFixed(5)}</span>
+          </>
+        )}
+      </div>
     </div>
   );
 
@@ -13591,20 +13481,22 @@ function TabButton({ label, active, onClick }) {
   return (
     <button
       type="button"
-      onPointerDown={(e) => {
-        e.stopPropagation();   // keep map from stealing
-        onClick?.();
-      }}
+      onPointerDown={(e) => { e.stopPropagation(); onClick?.(); }}
+      onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = "#F1F5F9"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = active ? "#DBEAFE" : "transparent"; }}
       style={{
         border: "none",
-        background: active ? "#e9e9e9" : "transparent",
-        padding: "6px 10px",
-        borderRadius: 6,
+        background: active ? "#DBEAFE" : "transparent",
+        color: active ? "#2563EB" : "#1E293B",
+        padding: "5px 10px",
+        borderRadius: 5,
         cursor: "pointer",
         fontSize: 14,
-        fontWeight: active ? 700 : 600,
+        fontWeight: active ? 600 : 500,
+        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
         pointerEvents: "auto",
         touchAction: "manipulation",
+        lineHeight: "22px",
       }}
     >
       {label}
@@ -13612,64 +13504,115 @@ function TabButton({ label, active, onClick }) {
   );
 }
 
-
+function NavQuickBtn({ children, onClick, title, disabled = false }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = "#F1F5F9"; }}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+      style={{
+        border: "none",
+        background: "transparent",
+        color: disabled ? "#CBD5E1" : "#1E293B",
+        width: 28,
+        height: 28,
+        borderRadius: 4,
+        cursor: disabled ? "default" : "pointer",
+        display: "grid",
+        placeItems: "center",
+        flexShrink: 0,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 
 function RibbonGroup({ children }) {
   return (
     <div
       style={{
-        background: "#fff",
-        border: "1px solid #e6e6e6",
-        borderRadius: 10,
-        padding: "8px 10px",
         display: "flex",
-        gap: 8,
-        alignItems: "center",
+        gap: 2,
+        alignItems: "flex-start",
         flexWrap: "wrap",
+        padding: "2px 4px",
+        borderRight: "1px solid #E2E8F0",
+        marginRight: 4,
       }}
     >
       {children}
     </div>
   );
 }
+
+function RibbonIconButton({ icon: Icon, label, onClick, active = false, disabled = false, tooltip }) {
+  return (
+    <button
+      type="button"
+      title={tooltip || label}
+      disabled={disabled}
+      onPointerDown={(e) => { e.stopPropagation(); if (!disabled) onClick?.(); }}
+      onMouseEnter={(e) => { if (!active && !disabled) e.currentTarget.style.background = "#F1F5F9"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = active ? "#DBEAFE" : "transparent"; }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 3,
+        border: "none",
+        background: active ? "#DBEAFE" : "transparent",
+        color: active ? "#2563EB" : disabled ? "#CBD5E1" : "#1E293B",
+        borderRadius: 5,
+        padding: "5px 8px",
+        cursor: disabled ? "not-allowed" : "pointer",
+        fontSize: 11,
+        fontWeight: 500,
+        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        minWidth: 50,
+        height: 54,
+        pointerEvents: "auto",
+        touchAction: "manipulation",
+        userSelect: "none",
+        flexShrink: 0,
+      }}
+    >
+      {Icon && <Icon size={22} strokeWidth={1.75} />}
+      <span style={{ lineHeight: 1.1, textAlign: "center" }}>{label}</span>
+    </button>
+  );
+}
+
 function RibbonTextButton({ label, onClick, active = false, variant = "solid" }) {
   return (
     <button
       type="button"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        // ✅ DO NOT preventDefault here (can cause weird lag on some touch laptops)
-        onClick?.();
-      }}
+      onPointerDown={(e) => { e.stopPropagation(); onClick?.(); }}
+      onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = "#F1F5F9"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = active ? "#DBEAFE" : "#fff"; }}
       style={{
-  border: active ? "1px solid #111" : "1px solid #ddd",
-
-  // ✅ solid = black fill (your current style)
-  background: variant === "solid"
-    ? (active ? "#111" : "#fff")
-    : "#fff",
-
-  // ✅ outline = always white, just border changes
-  color: variant === "solid"
-    ? (active ? "#fff" : "#111")
-    : "#111",
-
-  borderRadius: 999,
-  padding: "6px 12px",
-  cursor: "pointer",
-  fontSize: 13,
-  fontWeight: active ? 800 : 600,
-  pointerEvents: "auto",
-  touchAction: "manipulation",
-  userSelect: "none",
-}}
-
+        border: `1px solid ${active ? "#2563EB" : "#E2E8F0"}`,
+        background: active ? "#DBEAFE" : "#fff",
+        color: active ? "#2563EB" : "#1E293B",
+        borderRadius: 5,
+        padding: "5px 10px",
+        cursor: "pointer",
+        fontSize: 13,
+        fontWeight: active ? 600 : 500,
+        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        pointerEvents: "auto",
+        touchAction: "manipulation",
+        userSelect: "none",
+      }}
     >
       {label}
     </button>
   );
 }
-
 
 function Dropdown({ children }) {
   return (
@@ -13678,13 +13621,13 @@ function Dropdown({ children }) {
         position: "absolute",
         top: "100%",
         left: 0,
-        marginTop: 6,
+        marginTop: 4,
         background: "#fff",
-        border: "1px solid #ddd",
-        borderRadius: 10,
-        padding: 6,
-        minWidth: 180,
-        boxShadow: "0 12px 30px rgba(0,0,0,0.12)",
+        border: "1px solid #E2E8F0",
+        borderRadius: 8,
+        padding: "4px",
+        minWidth: 200,
+        boxShadow: "0 8px 24px rgba(0,0,0,0.10), 0 2px 6px rgba(0,0,0,0.06)",
         zIndex: 9999,
       }}
     >
@@ -13693,31 +13636,39 @@ function Dropdown({ children }) {
   );
 }
 
-function DropItem({ label, onClick }) {
+function DropItem({ icon: Icon, label, onClick, shortcut }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "#F1F5F9")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
       style={{
         width: "100%",
         textAlign: "left",
         border: "none",
         background: "transparent",
-        padding: "10px 10px",
-        borderRadius: 8,
+        padding: "7px 10px",
+        borderRadius: 5,
         cursor: "pointer",
-        fontSize: 14,
+        fontSize: 13,
+        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        fontWeight: 500,
+        color: "#1E293B",
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
       }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = "#f3f3f3")}
-      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
     >
-      {label}
+      {Icon && <Icon size={15} strokeWidth={1.75} style={{ color: "#64748B", flexShrink: 0 }} />}
+      <span style={{ flex: 1 }}>{label}</span>
+      {shortcut && <span style={{ fontSize: 11, color: "#94A3B8", fontFamily: "monospace" }}>{shortcut}</span>}
     </button>
   );
 }
 
 function Divider() {
-  return <div style={{ height: 1, background: "#eee", margin: "6px 0" }} />;
+  return <div style={{ height: 1, background: "#E2E8F0", margin: "4px 0" }} />;
 }
 }
 

@@ -32,3 +32,5 @@ client/.env
 # Vercel
 .vercel
 demo-logins.txt
+
+.env*.local
