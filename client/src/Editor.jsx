@@ -13413,6 +13413,31 @@ function SignSelectionOverlay({
   onSliderPointerUp,
 }) {
   const borderColor = "#7C3AED";
+  const sliderRef = React.useRef(null);
+  React.useEffect(() => {
+    const el = sliderRef.current;
+    if (!el) return;
+    // Capture-phase listener fires before Google Maps' bubble-phase listeners.
+    // stopImmediatePropagation() prevents Google Maps from ever seeing this
+    // pointerdown, so it never claims pointer capture and the native range
+    // thumb drag works correctly.
+    const onDown = (e) => {
+      e.stopImmediatePropagation();
+      onSliderPointerDown?.();
+    };
+    const onUp = (e) => {
+      e.stopImmediatePropagation();
+      onSliderPointerUp?.();
+    };
+    el.addEventListener("pointerdown", onDown, { capture: true });
+    el.addEventListener("pointerup", onUp, { capture: true });
+    el.addEventListener("pointercancel", onUp, { capture: true });
+    return () => {
+      el.removeEventListener("pointerdown", onDown, { capture: true });
+      el.removeEventListener("pointerup", onUp, { capture: true });
+      el.removeEventListener("pointercancel", onUp, { capture: true });
+    };
+  }, [onSliderPointerDown, onSliderPointerUp]);
   // 9px visual handle, centered on corner (OFF=-4.5)
   const HANDLE = 9;
   const OFF = -4;
@@ -13599,24 +13624,12 @@ function SignSelectionOverlay({
             style={szBtnStyle}
           >−</button>
           <input
+            ref={sliderRef}
             data-handle="1"
             type="range"
             min={30} max={300} step={5}
             value={sizePct ?? 100}
             onChange={(e) => onSizeSet(Number(e.target.value))}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.nativeEvent?.stopImmediatePropagation?.();
-              onSliderPointerDown?.();
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              onSliderPointerUp?.();
-            }}
-            onPointerCancel={(e) => {
-              e.stopPropagation();
-              onSliderPointerUp?.();
-            }}
             style={{ width: 72, cursor: "pointer", accentColor: "#2563EB", touchAction: "none" }}
           />
           <button
