@@ -6731,14 +6731,17 @@ useEffect(() => {
         const w0f = scalePx(startSize.wPx, zRef);
         const h0f = scalePx(startSize.hPx, zRef);
         let { wf, hf } = signApplyCornerDeltaUniform(corner, w0f, h0f, dlx, dly);
-        // Clamp by the dominant dimension so the other stays in proportion
+        // Clamp by the dominant dimension so the other stays in proportion.
+        // Use the same 30%–300% cap as the slider, relative to the sign's default size.
+        const defW = startSize.defWPx ?? startSize.wPx;
+        const defH = startSize.defHPx ?? startSize.hPx;
         const sf = wf / w0f;
-        const sfClamped = clamp(sf, scalePx(28, zRef) / w0f, scalePx(400, zRef) / w0f);
+        const sfClamped = clamp(sf, scalePx(defW * 0.30, zRef) / w0f, scalePx(defW * 3.00, zRef) / w0f);
         wf = w0f * sfClamped;
         hf = h0f * sfClamped;
 
-        const w = clamp(Math.round(unscalePx(wf, zRef)), 28, 400);
-        const h = clamp(Math.round(unscalePx(hf, zRef)), 28, 400);
+        const w = clamp(Math.round(unscalePx(wf, zRef)), Math.round(defW * 0.30), Math.round(defW * 3.00));
+        const h = clamp(Math.round(unscalePx(hf, zRef)), Math.round(defH * 0.30), Math.round(defH * 3.00));
 
         // Only update dimensions. s.pos stays fixed during drag — the CSS translate()
         // on the sign div handles the visual corner-pinning. This prevents OverlayViewF
@@ -12203,6 +12206,8 @@ height: pendingPictureTool.hPx * elementScale,
                                   startSize: {
                                     wPx: s.wPx,
                                     hPx: s.hPx,
+                                    defWPx: s.defWPx ?? s.wPx,
+                                    defHPx: s.defHPx ?? s.hPx,
                                     zRef: signZRef,
                                     rotDeg: s.rotDeg ?? 0,
                                   },
