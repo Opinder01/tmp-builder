@@ -13415,51 +13415,58 @@ function SignSelectionOverlay({
   const borderColor = "#7C3AED";
   const sliderTrackRef = React.useRef(null);
   const sliderDragRef = React.useRef(false);
-  // Keep latest callbacks in a ref so the effect only runs once
+  // Keep latest callbacks in a ref so effects only run once (no stale-closure issues)
   const sliderCbRef = React.useRef({});
   sliderCbRef.current = { onSliderPointerDown, onSliderPointerUp, onSizeSet };
 
   React.useEffect(() => {
-    const track = sliderTrackRef.current;
-    if (!track) return;
     const MIN = 30, MAX = 300, STEP = 5;
+    // Always read sliderTrackRef.current so we get the latest DOM node even if
+    // React remounts the slider div after a size-change re-render.
     const getVal = (clientX) => {
-      const rect = track.getBoundingClientRect();
+      const el = sliderTrackRef.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
       const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       return Math.round((MIN + pct * (MAX - MIN)) / STEP) * STEP;
     };
-    // Use capture-phase native listeners so our handlers fire at the track
-    // element before any ancestor listeners (including Google Maps).
-    // stopImmediatePropagation() prevents the bubble phase entirely.
-    // setPointerCapture() routes all subsequent pointermove/up to this element.
+
+    // pointerdown on the track (capture phase — fires before Google Maps ancestors)
     const onDown = (e) => {
-      if (e.button !== 0) return;
+      const track = sliderTrackRef.current;
+      if (!track || e.button !== 0) return;
+      if (!track.contains(e.target)) return;
       e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault();
-      track.setPointerCapture(e.pointerId);
       sliderDragRef.current = true;
       sliderCbRef.current.onSliderPointerDown?.();
-      sliderCbRef.current.onSizeSet?.(getVal(e.clientX));
+      const v = getVal(e.clientX);
+      if (v !== null) sliderCbRef.current.onSizeSet?.(v);
+
+      // Track via document-level listeners so a slider remount cannot kill the drag.
+      // Document capture fires before ALL other listeners, including Google Maps.
+      const onDocMove = (me) => {
+        if (!sliderDragRef.current) return;
+        me.stopPropagation(); me.stopImmediatePropagation();
+        const v2 = getVal(me.clientX);
+        if (v2 !== null) sliderCbRef.current.onSizeSet?.(v2);
+      };
+      const onDocUp = (ue) => {
+        if (!sliderDragRef.current) return;
+        ue.stopPropagation(); ue.stopImmediatePropagation();
+        sliderDragRef.current = false;
+        sliderCbRef.current.onSliderPointerUp?.();
+        document.removeEventListener("pointermove", onDocMove, { capture: true });
+        document.removeEventListener("pointerup",   onDocUp,   { capture: true });
+        document.removeEventListener("pointercancel", onDocUp, { capture: true });
+      };
+      document.addEventListener("pointermove", onDocMove, { capture: true });
+      document.addEventListener("pointerup",   onDocUp,   { capture: true });
+      document.addEventListener("pointercancel", onDocUp, { capture: true });
     };
-    const onMove = (e) => {
-      if (!sliderDragRef.current) return;
-      e.stopPropagation(); e.stopImmediatePropagation();
-      sliderCbRef.current.onSizeSet?.(getVal(e.clientX));
-    };
-    const onUp = (e) => {
-      if (!sliderDragRef.current) return;
-      e.stopPropagation(); e.stopImmediatePropagation();
-      sliderDragRef.current = false;
-      sliderCbRef.current.onSliderPointerUp?.();
-    };
-    track.addEventListener("pointerdown", onDown, { capture: true });
-    track.addEventListener("pointermove", onMove, { capture: true });
-    track.addEventListener("pointerup", onUp, { capture: true });
-    track.addEventListener("pointercancel", onUp, { capture: true });
+
+    document.addEventListener("pointerdown", onDown, { capture: true });
     return () => {
-      track.removeEventListener("pointerdown", onDown, { capture: true });
-      track.removeEventListener("pointermove", onMove, { capture: true });
-      track.removeEventListener("pointerup", onUp, { capture: true });
-      track.removeEventListener("pointercancel", onUp, { capture: true });
+      document.removeEventListener("pointerdown", onDown, { capture: true });
     };
   }, []);
   // 9px visual handle, centered on corner (OFF=-4.5)
