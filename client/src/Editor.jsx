@@ -12041,25 +12041,30 @@ height: pendingPictureTool.hPx * elementScale,
                             openSelectionMenu(ev.clientX, ev.clientY, "sign", s.id, s.typeId ?? s.code ?? s.id);
                           }}
                         >
-                          <img
-                            src={s.src}
-                            alt={normalizeSignCode(s.code)}
-                            draggable={false}
-                            style={{
-                              position: "absolute",
-                              inset: 0,
-                              width: "100%",
-                              height: "100%",
-                              // Use cover so the visible sign pixels stay locked to the
-                              // blue selection box edges for square/rectangular/diamond
-                              // assets that may contain intrinsic transparent padding.
-                              objectFit: "cover",
-                              objectPosition: "center",
-                              display: "block",
-                              pointerEvents: "none",
-                              zIndex: 0,
-                            }}
-                          />
+                          <div
+                            data-sign-preview="1"
+                            style={{ position: "absolute", inset: 0, transformOrigin: "center", pointerEvents: "none" }}
+                          >
+                            <img
+                              src={s.src}
+                              alt={normalizeSignCode(s.code)}
+                              draggable={false}
+                              style={{
+                                position: "absolute",
+                                inset: 0,
+                                width: "100%",
+                                height: "100%",
+                                // Use cover so the visible sign pixels stay locked to the
+                                // blue selection box edges for square/rectangular/diamond
+                                // assets that may contain intrinsic transparent padding.
+                                objectFit: "cover",
+                                objectPosition: "center",
+                                display: "block",
+                                pointerEvents: "none",
+                                zIndex: 0,
+                              }}
+                            />
+                          </div>
                         {/* Selection overlay anchored to the exact same DOM box as the sign image */}
                         {isSelected && projectionReady && (() => {
                           const catalogEntry = getSignById(s.code);
@@ -13424,18 +13429,9 @@ function SignSelectionOverlay({
   sliderCbRef.current = { onSliderPointerDown, onSliderPointerUp, onSizeSet, sizePct };
 
   React.useEffect(() => {
-    const MIN = 30, MAX = 300, STEP = 5;
+    const MIN = 30, MAX = 300, STEP = 1;
+    let dragCancel = null;
 
-    const getVal = (clientX) => {
-      const el = sliderTrackRef.current;
-      if (!el) return null;
-      const rect = el.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      return Math.round((MIN + pct * (MAX - MIN)) / STEP) * STEP;
-    };
-
-    // Update the slider's visual elements directly in the DOM so React never
-    // has to re-render during a drag (which would remount elements, losing the drag).
     const setSliderVisual = (val) => {
       const fillPct = Math.max(0, Math.min(100, (val - MIN) / (MAX - MIN) * 100));
       if (sliderFillRef.current)  sliderFillRef.current.style.width = fillPct + "%";
@@ -13448,59 +13444,78 @@ function SignSelectionOverlay({
       if (!track || e.button !== 0 || !track.contains(e.target)) return;
       e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault();
 
-      // Record the sign's outer div so we can apply a live scale transform
-      // during the drag without touching React state at all.
-      const signDiv = track.closest("[data-sign-id]");
-      const origTransform = signDiv ? (signDiv.style.transform || "") : "";
-      const startPct = sliderCbRef.current.sizePct ?? 100;
-      let pendingVal = null;
+      // Route all future pointer events to the track. Per spec, setPointerCapture
+      // may be called on any element from within a pointerdown handler even if
+      // that element is not the event's currentTarget.
+      try { track.setPointerCapture(e.pointerId); } catch (_) {}
+
+      // Freeze the track rect NOW — before any transform changes — as the stable
+      // coordinate reference for the entire drag operation.
+      const trackRect  = track.getBoundingClientRect();
+      const pointerId  = e.pointerId;
+      const startPct   = sliderCbRef.current.sizePct ?? 100;
+
+      // Grab offset: if the pointer lands within 8 px of the thumb center, store
+      // the offset so the thumb doesn't jump on the first move.
+      const thumbCenterX = trackRect.left + ((startPct - MIN) / (MAX - MIN)) * trackRect.width;
+      const grabOffset   = Math.abs(e.clientX - thumbCenterX) < 8 ? (e.clientX - thumbCenterX) : 0;
+
+      // Scale only the preview wrapper (img only). The slider and handles live in
+      // a sibling subtree that is never transformed, so their rects stay stable.
+      const signDiv    = track.closest("[data-sign-id]");
+      const previewDiv = signDiv?.querySelector("[data-sign-preview]");
+      let pendingVal   = null;
 
       sliderCbRef.current.onSliderPointerDown?.();
+
+      const getValFromX = (clientX) => {
+        const adj = Math.max(0, Math.min(1, (clientX - grabOffset - trackRect.left) / trackRect.width));
+        return Math.min(MAX, Math.max(MIN, Math.round(MIN + adj * (MAX - MIN))));
+      };
 
       const applyLive = (val) => {
         pendingVal = val;
         setSliderVisual(val);
-        if (signDiv) {
-          // Scale the whole sign div (image + selection handles) while keeping rotation.
-          const factor = val / startPct;
-          const baseXf = origTransform.replace(/\s*scale\([^)]*\)/g, "").trim();
-          signDiv.style.transform = baseXf ? baseXf + " scale(" + factor + ")" : "scale(" + factor + ")";
-          // Counter-scale the size panel so it stays readable at any sign size.
-          if (sizePanelRef.current) {
-            sizePanelRef.current.style.transform = "translateX(-50%) scale(" + (1 / factor) + ")";
-          }
-        }
+        if (previewDiv) previewDiv.style.transform = "scale(" + (val / startPct) + ")";
       };
 
-      const v = getVal(e.clientX);
-      if (v !== null) applyLive(v);
+      applyLive(getValFromX(e.clientX));
 
-      const onDocMove = (me) => {
-        me.stopPropagation(); me.stopImmediatePropagation();
-        const v2 = getVal(me.clientX);
-        if (v2 !== null) applyLive(v2);
-      };
+      let cleanupFns = null;
 
-      const onDocUp = (ue) => {
-        ue.stopPropagation(); ue.stopImmediatePropagation();
-        // Restore transforms — React will set them correctly on the next render.
-        if (signDiv)              signDiv.style.transform = origTransform;
-        if (sizePanelRef.current) sizePanelRef.current.style.transform = "translateX(-50%)";
-        // Commit the final value as a single React state update (one undo entry).
-        if (pendingVal !== null)  sliderCbRef.current.onSizeSet?.(pendingVal);
+      const cancel = (commit) => {
+        if (!cleanupFns) return;
+        const { onDocMove, onDocUpOk, onDocCancel, onLostCapture } = cleanupFns;
+        cleanupFns = null;
+        dragCancel  = null;
+        document.removeEventListener("pointermove",        onDocMove,     { capture: true });
+        document.removeEventListener("pointerup",          onDocUpOk,     { capture: true });
+        document.removeEventListener("pointercancel",      onDocCancel,   { capture: true });
+        document.removeEventListener("lostpointercapture", onLostCapture, { capture: true });
+        if (previewDiv) previewDiv.style.transform = "";
+        if (commit && pendingVal !== null) sliderCbRef.current.onSizeSet?.(pendingVal);
         sliderCbRef.current.onSliderPointerUp?.();
-        document.removeEventListener("pointermove",   onDocMove, { capture: true });
-        document.removeEventListener("pointerup",     onDocUp,   { capture: true });
-        document.removeEventListener("pointercancel", onDocUp,   { capture: true });
       };
 
-      document.addEventListener("pointermove",   onDocMove, { capture: true });
-      document.addEventListener("pointerup",     onDocUp,   { capture: true });
-      document.addEventListener("pointercancel", onDocUp,   { capture: true });
+      const onDocMove     = (me) => { if (me.pointerId !== pointerId) return; me.stopPropagation(); me.stopImmediatePropagation(); applyLive(getValFromX(me.clientX)); };
+      const onDocUpOk     = (ue) => { if (ue.pointerId === pointerId) cancel(true);  };
+      const onDocCancel   = (ue) => { if (ue.pointerId === pointerId) cancel(false); };
+      const onLostCapture = (ue) => { if (ue.pointerId === pointerId) cancel(false); };
+
+      document.addEventListener("pointermove",        onDocMove,     { capture: true });
+      document.addEventListener("pointerup",          onDocUpOk,     { capture: true });
+      document.addEventListener("pointercancel",      onDocCancel,   { capture: true });
+      document.addEventListener("lostpointercapture", onLostCapture, { capture: true });
+
+      cleanupFns = { onDocMove, onDocUpOk, onDocCancel, onLostCapture };
+      dragCancel  = () => cancel(false);
     };
 
     document.addEventListener("pointerdown", onDown, { capture: true });
-    return () => document.removeEventListener("pointerdown", onDown, { capture: true });
+    return () => {
+      document.removeEventListener("pointerdown", onDown, { capture: true });
+      if (dragCancel) dragCancel();
+    };
   }, []);
   // 9px visual handle, centered on corner (OFF=-4.5)
   const HANDLE = 9;
@@ -13693,7 +13708,7 @@ function SignSelectionOverlay({
           <div
             ref={sliderTrackRef}
             data-handle="1"
-            style={{ width: 72, height: 20, cursor: "pointer", position: "relative", display: "flex", alignItems: "center", flexShrink: 0 }}
+            style={{ width: 72, height: 20, cursor: "pointer", position: "relative", display: "flex", alignItems: "center", flexShrink: 0, touchAction: "none" }}
           >
             <div style={{ width: "100%", height: 4, background: "#CBD5E1", borderRadius: 2, position: "relative" }}>
               <div
