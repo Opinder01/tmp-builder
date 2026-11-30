@@ -121,6 +121,22 @@ function signApplyCornerDeltaToVisualWH(corner, w0f, h0f, dlx, dly) {
   return { wf, hf };
 }
 
+/**
+ * Aspect-ratio-locked corner resize for signs.
+ * Projects the cursor movement onto the sign's diagonal to get a single
+ * uniform scale factor applied to both w and h.
+ */
+function signApplyCornerDeltaUniform(corner, w0, h0, dlx, dly) {
+  const k = corner ?? "se";
+  const sx = { se: 1, sw: -1, ne: 1, nw: -1 }[k] ?? 1;
+  const sy = { se: 1, sw: 1, ne: -1, nw: -1 }[k] ?? 1;
+  const diagSq = w0 * w0 + h0 * h0;
+  if (diagSq < 1) return { wf: w0, hf: h0 };
+  const proj = sx * w0 * dlx + sy * h0 * dly;
+  const s = 1 + 2 * proj / diagSq;
+  return { wf: w0 * s, hf: h0 * s };
+}
+
 function svgDataUrl(svg) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
@@ -5077,6 +5093,8 @@ if (measIsDrawing) cancelMeasDrawing();
         pos: latlng,
         wPx,
         hPx,
+        defWPx: wPx,
+        defHPx: hPx,
         rotDeg: 0,
         zRef: zoomNow,
         stands: [],
@@ -6704,14 +6722,15 @@ useEffect(() => {
         // corner track the cursor naturally, apply a factor of 2 to the local deltas.
         const w0f = scalePx(startSize.wPx, zRef);
         const h0f = scalePx(startSize.hPx, zRef);
-        let { wf, hf } = signApplyCornerDeltaToVisualWH(corner, w0f, h0f, dlx * 2, dly * 2);
-        const vmin = scalePx(28, zRef);
-        const vmax = scalePx(240, zRef);
-        wf = clamp(wf, vmin, vmax);
-        hf = clamp(hf, vmin, vmax);
+        let { wf, hf } = signApplyCornerDeltaUniform(corner, w0f, h0f, dlx * 2, dly * 2);
+        // Clamp by the dominant dimension so the other stays in proportion
+        const sf = wf / w0f;
+        const sfClamped = clamp(sf, scalePx(28, zRef) / w0f, scalePx(400, zRef) / w0f);
+        wf = w0f * sfClamped;
+        hf = h0f * sfClamped;
 
-        const w = clamp(Math.round(unscalePx(wf, zRef)), 28, 240);
-        const h = clamp(Math.round(unscalePx(hf, zRef)), 28, 240);
+        const w = clamp(Math.round(unscalePx(wf, zRef)), 28, 400);
+        const h = clamp(Math.round(unscalePx(hf, zRef)), 28, 400);
 
         // Only update dimensions. s.pos stays fixed during drag — the CSS translate()
         // on the sign div handles the visual corner-pinning. This prevents OverlayViewF
@@ -12035,6 +12054,9 @@ height: pendingPictureTool.hPx * elementScale,
                           const showRotateHandle =
                             catalogEntry == null ||
                             catalogEntry.supportsRotation !== false;
+                          const defW = s.defWPx ?? s.wPx ?? DEFAULT_SIGN_WIDTH_PX;
+                          const defH = s.defHPx ?? s.hPx ?? DEFAULT_SIGN_HEIGHT_PX;
+                          const sizePct = Math.round((s.wPx / defW) * 100);
                           return (
                             <SignSelectionOverlay
                               embedded
@@ -12047,6 +12069,34 @@ height: pendingPictureTool.hPx * elementScale,
                               showRotateHandle={showRotateHandle}
                               onMouseEnter={() => setSignHoveredId(s.id)}
                               onMouseLeave={() => setSignHoveredId(null)}
+                              sizePct={sizePct}
+                              onSizeStep={(delta) => {
+                                pushHistory();
+                                setPlacedSigns((prev) => prev.map((s2) => {
+                                  if (s2.id !== s.id) return s2;
+                                  const dW = s2.defWPx ?? s2.wPx ?? DEFAULT_SIGN_WIDTH_PX;
+                                  const dH = s2.defHPx ?? s2.hPx ?? DEFAULT_SIGN_HEIGHT_PX;
+                                  const cur = s2.wPx / dW;
+                                  const next = Math.max(0.3, Math.min(3.0, cur + delta * 0.1));
+                                  return { ...s2, wPx: Math.round(dW * next), hPx: Math.round(dH * next) };
+                                }));
+                              }}
+                              onSizeSet={(pct) => {
+                                pushHistory();
+                                setPlacedSigns((prev) => prev.map((s2) => {
+                                  if (s2.id !== s.id) return s2;
+                                  const dW = s2.defWPx ?? s2.wPx ?? DEFAULT_SIGN_WIDTH_PX;
+                                  const dH = s2.defHPx ?? s2.hPx ?? DEFAULT_SIGN_HEIGHT_PX;
+                                  const factor = Math.max(0.3, Math.min(3.0, pct / 100));
+                                  return { ...s2, wPx: Math.round(dW * factor), hPx: Math.round(dH * factor) };
+                                }));
+                              }}
+                              onSizeReset={() => {
+                                pushHistory();
+                                setPlacedSigns((prev) => prev.map((s2) =>
+                                  s2.id !== s.id ? s2 : { ...s2, wPx: defW, hPx: defH }
+                                ));
+                              }}
                               onBeginMove={(clientPt) => {
                                 beginMoveSign(s.id, s.pos, clientPt);
                               }}
@@ -13334,14 +13384,17 @@ function SignSelectionOverlay({
   onMouseEnter,
   onMouseLeave,
   embedded = false,
+  sizePct,
+  onSizeStep,
+  onSizeSet,
+  onSizeReset,
 }) {
   const borderColor = "#7C3AED";
-  const handleFill = "#fff";
-  const handleBorder = "#111";
-  // Match the Canva-style overlay handles used by BoxSelectionOverlay:
-  // corners are squares (12x12) and are centered on the corner point (OFF=-6).
-  const HANDLE = 12;
-  const OFF = -6;
+  // 9px visual handle, centered on corner (OFF=-4.5)
+  const HANDLE = 9;
+  const OFF = -4;
+  // Invisible hit area padding around each handle
+  const HIT = 10;
 
   const w = sign.wPx;
   const h = sign.hPx;
@@ -13352,6 +13405,12 @@ function SignSelectionOverlay({
     { key: "sw", x: 0, y: h, cursor: "nesw-resize" },
     { key: "se", x: w, y: h, cursor: "nwse-resize" },
   ];
+
+  const szBtnStyle = {
+    border: "none", background: "transparent", cursor: "pointer",
+    fontSize: 15, fontWeight: 700, padding: "0 4px", color: "#1E293B",
+    lineHeight: 1, display: "grid", placeItems: "center", width: 22, height: 22,
+  };
 
   return (
     <div
@@ -13364,7 +13423,6 @@ function SignSelectionOverlay({
         width: w,
         height: h,
         overflow: "visible",
-        // If embedded, parent sign element already applies rotation.
         transform: embedded ? "none" : `rotate(${sign.rotDeg}deg)`,
         pointerEvents: "auto",
         userSelect: "none",
@@ -13380,13 +13438,11 @@ function SignSelectionOverlay({
         if (onBeginMove) onBeginMove({ x: e.clientX, y: e.clientY });
       }}
     >
+      {/* Selection border */}
       <div
         style={{
           position: "absolute",
-          left: 0,
-          top: 0,
-          width: w,
-          height: h,
+          left: 0, top: 0, width: w, height: h,
           border: `2px solid ${borderColor}`,
           borderRadius: 2,
           boxSizing: "border-box",
@@ -13395,6 +13451,7 @@ function SignSelectionOverlay({
         }}
       />
 
+      {/* Corner resize handles — only 4 corners, aspect-ratio locked */}
       {handles.map((hnd) => (
         <div
           key={hnd.key}
@@ -13402,16 +13459,16 @@ function SignSelectionOverlay({
           data-sign-interactive="1"
           style={{
             position: "absolute",
-            left: hnd.x + OFF,
-            top: hnd.y + OFF,
-            width: HANDLE,
-            height: HANDLE,
-            background: handleFill,
-            border: `1px solid ${handleBorder}`,
-            borderRadius: 2,
+            left: hnd.x + OFF - HIT,
+            top: hnd.y + OFF - HIT,
+            width: HANDLE + HIT * 2,
+            height: HANDLE + HIT * 2,
             cursor: hnd.cursor,
             pointerEvents: "auto",
             zIndex: 100,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
           onPointerDown={(e) => {
             e.preventDefault();
@@ -13419,10 +13476,23 @@ function SignSelectionOverlay({
             e.currentTarget.setPointerCapture?.(e.pointerId);
             onBeginResize(hnd.key, { x: e.clientX, y: e.clientY });
           }}
-        />
+        >
+          <div
+            data-handle="1"
+            style={{
+              width: HANDLE,
+              height: HANDLE,
+              background: "#fff",
+              border: "1.5px solid #2563EB",
+              borderRadius: 2,
+              boxShadow: "0 1px 3px rgba(37,99,235,0.25)",
+              pointerEvents: "none",
+            }}
+          />
+        </div>
       ))}
 
-      {/* Add-support actions: tripod (left), windmaster (right) - from catalog supportsTripod/supportsWindmaster */}
+      {/* Add-support actions */}
       {onBeginCreateStand && (
         <SignSupportActions
           signW={w}
@@ -13432,7 +13502,7 @@ function SignSelectionOverlay({
         />
       )}
 
-      {/* Rotate handle - from catalog supportsRotation */}
+      {/* Rotate handle */}
       {showRotateHandle && (
         <div
           data-handle="1"
@@ -13442,13 +13512,11 @@ function SignSelectionOverlay({
             left: "50%",
             top: h + rotateGapPx,
             transform: "translate(-50%, -50%)",
-            width: 36,
-            height: 36,
+            width: 36, height: 36,
             borderRadius: 999,
             border: isRotating ? "1.5px solid #2563EB" : "1px solid rgba(17,24,39,0.25)",
             background: isRotating ? "rgba(37,99,235,0.12)" : "rgba(255,255,255,0.92)",
-            display: "grid",
-            placeItems: "center",
+            display: "grid", placeItems: "center",
             cursor: isRotating ? "grabbing" : "grab",
             pointerEvents: "auto",
             boxShadow: "0 2px 10px rgba(0,0,0,0.10)",
@@ -13470,6 +13538,64 @@ function SignSelectionOverlay({
           }}
         >
           <RotateIcon active={isRotating} />
+        </div>
+      )}
+
+      {/* Size control panel */}
+      {onSizeStep && (
+        <div
+          className="no-print"
+          data-sign-interactive="1"
+          style={{
+            position: "absolute",
+            top: h + (rotateGapPx ?? 28) + 26,
+            left: "50%",
+            transform: "translateX(-50%)",
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            background: "rgba(255,255,255,0.97)",
+            border: "1px solid #E2E8F0",
+            borderRadius: 8,
+            padding: "3px 6px",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+            whiteSpace: "nowrap",
+            pointerEvents: "auto",
+            zIndex: 110,
+            fontFamily: "Inter, -apple-system, sans-serif",
+            userSelect: "none",
+          }}
+        >
+          <button
+            data-handle="1"
+            title="Smaller"
+            onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeStep(-1); }}
+            style={szBtnStyle}
+          >−</button>
+          <input
+            data-handle="1"
+            type="range"
+            min={30} max={300} step={5}
+            value={sizePct ?? 100}
+            onChange={(e) => onSizeSet(Number(e.target.value))}
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{ width: 72, cursor: "pointer", accentColor: "#2563EB" }}
+          />
+          <button
+            data-handle="1"
+            title="Larger"
+            onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeStep(1); }}
+            style={szBtnStyle}
+          >+</button>
+          <span style={{ fontSize: 11, fontWeight: 600, color: "#1E293B", minWidth: 34, textAlign: "center" }}>
+            {sizePct ?? 100}%
+          </span>
+          <button
+            data-handle="1"
+            title="Reset size"
+            onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); onSizeReset?.(); }}
+            style={{ ...szBtnStyle, color: "#2563EB", fontSize: 13 }}
+          >↺</button>
         </div>
       )}
     </div>
