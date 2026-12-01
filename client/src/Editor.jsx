@@ -11084,6 +11084,8 @@ onUnmount={(polygon) => {
           if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
+          // Guard must be set so the Maps onClick that follows doesn't clear selection
+          toolElementSelectionGuardRef.current = true;
           if (!exportMode) setSelectedInsertId(obj.id);
           // Don't start move drag while text editing is active on this object
           if (editingInsertId === obj.id) return;
@@ -11092,6 +11094,7 @@ onUnmount={(polygon) => {
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          toolElementSelectionGuardRef.current = true;
           if (!exportMode) {
             setSelectedInsertId(obj.id);
             openSelectionMenu(e.clientX, e.clientY, "insert", obj.id, obj.kind ?? "insert");
@@ -11429,13 +11432,7 @@ onUnmount={(polygon) => {
               e.stopPropagation();
               if (exportMode) return;
               pushHistory();
-              const isPlaceholder = obj.text === INSERT_PLACEHOLDER;
-              if (isPlaceholder) {
-                setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: "" } : it));
-                editingOriginalTextRef.current = "";
-              } else {
-                editingOriginalTextRef.current = obj.text || "";
-              }
+              editingOriginalTextRef.current = obj.text === INSERT_PLACEHOLDER ? "" : (obj.text || "");
               setEditingInsertId(obj.id);
             }}
           >
@@ -11445,8 +11442,12 @@ onUnmount={(polygon) => {
                   if (!el || el._caretSet) return;
                   el._caretSet = true;
                   el.focus();
-                  const len = el.value.length;
-                  el.setSelectionRange(len, len);
+                  if (el.value === INSERT_PLACEHOLDER) {
+                    el.select();
+                  } else {
+                    const len = el.value.length;
+                    el.setSelectionRange(len, len);
+                  }
                 }}
                 value={obj.text || ""}
                 onMouseDown={(e) => e.stopPropagation()}
@@ -11465,7 +11466,12 @@ onUnmount={(polygon) => {
                     setEditingInsertId(null);
                   }
                 }}
-                onBlur={() => setEditingInsertId(null)}
+                onBlur={() => {
+                  setInsertObjects((prev) => prev.map((it) =>
+                    it.id === obj.id && !it.text ? { ...it, text: INSERT_PLACEHOLDER } : it
+                  ));
+                  setEditingInsertId(null);
+                }}
                 style={{
                   position: "absolute",
                   inset: 0,
@@ -11509,13 +11515,7 @@ onUnmount={(polygon) => {
               e.stopPropagation();
               if (exportMode) return;
               pushHistory();
-              const isPlaceholder = obj.text === INSERT_PLACEHOLDER;
-              if (isPlaceholder) {
-                setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: "" } : it));
-                editingOriginalTextRef.current = "";
-              } else {
-                editingOriginalTextRef.current = obj.text || "";
-              }
+              editingOriginalTextRef.current = obj.text === INSERT_PLACEHOLDER ? "" : (obj.text || "");
               setEditingInsertId(obj.id);
             }}
           >
@@ -11525,8 +11525,12 @@ onUnmount={(polygon) => {
                   if (!el || el._caretSet) return;
                   el._caretSet = true;
                   el.focus();
-                  const len = el.value.length;
-                  el.setSelectionRange(len, len);
+                  if (el.value === INSERT_PLACEHOLDER) {
+                    el.select();
+                  } else {
+                    const len = el.value.length;
+                    el.setSelectionRange(len, len);
+                  }
                 }}
                 value={obj.text || ""}
                 onMouseDown={(e) => e.stopPropagation()}
