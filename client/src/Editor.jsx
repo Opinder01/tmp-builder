@@ -2414,6 +2414,107 @@ useEffect(() => {
   const [placedSigns, setPlacedSigns] = useState([]);
   const [signHoveredId, setSignHoveredId] = useState(null);
 
+  /* ================= AI layout loader (legacy ?ai=1) ================= */
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("ai") !== "1") return;
+    const raw = localStorage.getItem("tmp_ai_layout");
+    if (!raw) return;
+    try {
+      const { layout } = JSON.parse(raw);
+      applyAiLayout(layout);
+      localStorage.removeItem("tmp_ai_layout");
+    } catch (e) {
+      console.warn("[AI layout] Failed to apply:", e);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ================= AI wizard setup (from ?ai=setup) ================= */
+  const [aiSetup, setAiSetup]       = useState(null);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiGenError, setAiGenError] = useState("");
+  const [aiDismissed, setAiDismissed] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("ai") !== "setup") return;
+    const raw = localStorage.getItem("tmp_ai_setup");
+    if (!raw) return;
+    try { setAiSetup(JSON.parse(raw)); } catch {}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function applyAiLayout(layout) {
+    if (!layout?.signs?.length) return;
+    const { bearing = 0, workAreaCenter } = layout;
+    if (!workAreaCenter?.lat || !workAreaCenter?.lng) return;
+    const bearingRad = (bearing * Math.PI) / 180;
+    const centerLat  = workAreaCenter.lat;
+    const centerLng  = workAreaCenter.lng;
+    function offsetLatLng(distMeters, sideOffset = 0) {
+      const perpRad = bearingRad + Math.PI / 2;
+      const dLat = (distMeters * Math.cos(bearingRad) + sideOffset * Math.cos(perpRad)) / 111320;
+      const dLng = (distMeters * Math.sin(bearingRad) + sideOffset * Math.sin(perpRad)) / (111320 * Math.cos(centerLat * Math.PI / 180));
+      return { lat: centerLat + dLat, lng: centerLng + dLng };
+    }
+    const SIDE_OFFSET = 15;
+    const newSigns = layout.signs.map((s, i) => {
+      const item = getSignById(s.code);
+      if (!item) return null;
+      const sideMultiplier = s.side === "left" ? -1 : s.side === "center" ? 0 : 1;
+      const pos = offsetLatLng(s.distanceMeters, sideMultiplier * SIDE_OFFSET);
+      return {
+        id: `ai_${i}_${Date.now()}`,
+        code: item.code,
+        src: item.src,
+        pos,
+        wPx: item.defaultWidth ?? 64,
+        hPx: item.defaultHeight ?? 64,
+        defWPx: item.defaultWidth ?? 64,
+        defHPx: item.defaultHeight ?? 64,
+        rotDeg: bearing % 180,
+        zRef: 17,
+        stands: [],
+        _aiNote: s.note || "",
+      };
+    }).filter(Boolean);
+    if (newSigns.length) setPlacedSigns(newSigns);
+  }
+
+  async function handleGenerateAiDraft() {
+    if (!aiSetup) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const rlKey = `tmp_ai_rl_${today}`;
+    const count = parseInt(localStorage.getItem(rlKey) || "0", 10);
+    if (count >= 10) {
+      setAiGenError("You've reached the 10 AI generations limit for today. Try again tomorrow.");
+      return;
+    }
+    setAiGenerating(true);
+    setAiGenError("");
+    try {
+      const token = localStorage.getItem("sessionToken") || "";
+      const { workArea, details, planInfo } = aiSetup;
+      const res = await fetch("/api/ai-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify({ action: "generate-tmp", workArea, details, planInfo }),
+      });
+      const layout = await res.json();
+      if (!res.ok) throw new Error(layout.error || "Generation failed");
+      localStorage.setItem(rlKey, String(count + 1));
+      applyAiLayout(layout);
+      localStorage.removeItem("tmp_ai_setup");
+      setAiSetup(null);
+      setAiDismissed(true);
+    } catch (err) {
+      setAiGenError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setAiGenerating(false);
+    }
+  }
+
   /* ================= Arrow tool ================= */
   const [arrowPanelOpen, setArrowPanelOpen]       = useState(false);
   const [selectedArrowId, setSelectedArrowId]     = useState(ARROW_ITEMS[0]?.id ?? "arrow_1");
@@ -9791,6 +9892,43 @@ const tileIconStyle = {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* ===== AI Draft Banner ===== */}
+        {aiSetup && !aiDismissed && (
+          <div className="no-print" style={{
+            background: "linear-gradient(90deg, #7c3aed 0%, #6d28d9 100%)",
+            color: "#fff", padding: "10px 16px",
+            display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
+            fontFamily: "Inter, sans-serif",
+          }}>
+            <span style={{ fontSize: 18 }}>✨</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>AI Setup Ready — {aiSetup.details?.speedLimit} km/h {aiSetup.details?.workType} on {aiSetup.details?.lanesAffected} lane</div>
+              <div style={{ fontSize: 11, opacity: 0.85 }}>Confirm the map area looks correct, then click Generate AI Draft to place signs.</div>
+            </div>
+            {aiGenError && (
+              <div style={{ fontSize: 12, background: "rgba(255,255,255,0.15)", borderRadius: 6, padding: "4px 10px", maxWidth: 260 }}>{aiGenError}</div>
+            )}
+            <button
+              onClick={handleGenerateAiDraft}
+              disabled={aiGenerating}
+              style={{
+                background: aiGenerating ? "rgba(255,255,255,0.3)" : "#fff",
+                color: aiGenerating ? "#fff" : "#7c3aed",
+                border: "none", borderRadius: 8, padding: "8px 18px",
+                fontWeight: 700, fontSize: 13, cursor: aiGenerating ? "not-allowed" : "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {aiGenerating ? "Generating…" : "Generate AI Draft"}
+            </button>
+            <button
+              onClick={() => { setAiDismissed(true); localStorage.removeItem("tmp_ai_setup"); }}
+              style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 6, padding: "6px 10px", cursor: "pointer", fontSize: 12 }}
+              title="Dismiss"
+            >✕</button>
           </div>
         )}
 

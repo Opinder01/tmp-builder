@@ -292,10 +292,176 @@ export default async function handler(req, res) {
   if (rateLimit(`ai:${session.email}:${ip}`, 30, 3600))
     return json(res, 429, { error: "Too many AI requests. Please wait before sending more." });
 
+  const { action, messages, workArea, details, planInfo } = req.body || {};
+
+  // ── Route: Generate TMP layout ─────────────────────────────────────────────
+  if (action === "generate-tmp") {
+    const anthropicKey = process.env.ANTHROPIC_API_KEY;
+    if (!anthropicKey) return json(res, 500, { error: "AI service not configured." });
+    if (!workArea || !details) return json(res, 400, { error: "Missing workArea or details." });
+
+    const DIRECTION_BEARING = { N:0, NE:45, E:90, SE:135, S:180, SW:225, W:270, NW:315 };
+
+    const GEN_SYSTEM = `You are a BC traffic management plan expert. Generate MOTI 2020-compliant TMP sign layouts exactly matching official BC TMM figures.
+
+== AVAILABLE SIGN CODES (ONLY use codes from this list) ==
+Advance Warning: C-018-1A (Road Work Ahead — long-duration), C-004 (Road Work Ahead — brief <15min), C-002-1, C-002-3
+Advisory Speed: C-003 (Advisory Speed tab, used with another sign), C-003-A
+Lane Closed Ahead: C-013-L (Left Lane Closed Ahead), C-013-R (Right Lane Closed Ahead)
+One-Lane: C-019 (One Lane Road Ahead), C-019-T
+Flagger: C-001-1 (Traffic Control Person Ahead / TCP Ahead — placed close to taper), C-001-2 (Flagger Ahead)
+Flag Person Alternating: C-020-1LR (Flag Person Both Directions), C-020-2L (Flag Person — traffic from left), C-020-2R (Flag Person — traffic from right)
+Merge Arrows: C-017-3L (merge left arrow), C-017-3R (merge right arrow)
+Merge Signs: C-018-1A, C-018-2A, C-018-3A, C-018-4A
+Lane Guidance: C-014, C-015, C-016, C-017-1, C-017-2A, C-017-2B
+TCP Equipment: C-027 (STOP/SLOW paddle), C-029 (Prepare to Stop)
+End Zone: C-022 (End Road Work), C-024, C-028
+Arrow Boards: C-030-1A (single arrow right), C-030-2, C-030-3A, C-030-4A, C-030-5AL (sequential arrow left), C-030-5AR (sequential arrow right)
+Regulatory: R-001 (Speed Limit), R-001-Ta, R-002, R-003 (Speed Limit Ahead), R-004 (Max Speed/Construction Speed Limit)
+Other: C-005-A, C-005-B, C-005-C
+
+== MOTI 2020 TABLE A & B — BY POSTED SPEED ==
+Speed (km/h)       | 50   | 60   | 70   | 80   | 90   | 100
+Sign spacing  (A)  | 40m  | 60m  | 80m  | 100m | 150m | 150m
+Buffer space  (B)  | 30m  | 40m  | 60m  | 80m  | 110m | 140m
+Merge taper   (LM) | 35m  | 55m  | 160m | 190m | 210m | 230m
+Downstream    (LD) | 30m  | 30m  | 30m  | 30m  | 30m  | 30m
+Run-in length (LR) | 40m  | 50m  | 60m  | 60m  | 70m  | 80m
+
+Cone spacing in taper (C): 10m at 50-60 km/h; 15m at 70+ km/h
+
+== FIVE WORK ZONE AREAS (in order, approaching traffic direction) ==
+1. ADVANCE WARNING AREA — signs warn drivers; spaced A apart
+2. TRANSITION AREA (TAPER) — LM merge taper; channelizing devices at spacing C
+3. BUFFER ZONE — length B; completely empty (no workers, equipment, materials)
+4. WORK ACTIVITY AREA — where work happens
+5. TERMINATION AREA — 30m downstream taper (LD); end sign
+
+distanceMeters reference: 0 = start of work activity area (end of buffer)
+Negative = upstream of work area; Positive = downstream of work area
+
+== SIGN PLACEMENT DISTANCES FROM distanceMeters=0 (work area start) ==
+Advance sign 1 (C-018-1A): -(2*A + LM + B)  → furthest upstream
+Advance sign 2 (C-013-R/L or C-019): -(A + LM + B)
+TCP Ahead (C-001-1): -(LM + B + 20)  → just before taper on right shoulder
+Merge arrow (C-017-3R/L): -(LM + B)  → at taper start
+[Buffer zone: from -(B) to 0]
+[Work area: 0 to +workAreaLength]
+End Road Work (C-022): +(workAreaLength + LD)  → downstream
+
+== STANDARD LAYOUTS (match these exactly) ==
+
+LAYOUT A — TWO-LANE TWO-WAY ROAD, SINGLE LANE CLOSURE WITH TCPs (Figures 7.8.1, 7.8.2):
+This is the most common layout. Required for all lane closures on 2-lane roads.
+Signs for traffic approaching from upstream (closed side):
+  1. C-018-1A at -(2*A + LM + B), side=right   "Road Work Ahead"
+  2. C-013-R at -(A + LM + B), side=right       "Right Lane Closed Ahead" (or C-013-L for left lane)
+  3. C-001-1 at -(LM + B + 20), side=right      "Traffic Control Person Ahead"
+  4. C-017-3R at -(LM + B), side=right           Merge right arrow (or C-017-3L for left)
+  5. C-027 at -(B/2), side=right                 STOP/SLOW paddle (TCP at upstream end)
+  Work area: 0 to +workAreaLength
+  6. C-027 at +(workAreaLength + 10), side=left  STOP/SLOW paddle (TCP at downstream end)
+  7. C-022 at +(workAreaLength + LD), side=right "End Road Work"
+Also add opposing direction signs (place on opposite side, same distances):
+  8. C-018-1A at +(workAreaLength + LD + A), side=left  Road Work Ahead (for opposing traffic)
+  9. C-019 at +(workAreaLength + LD), side=left          One Lane Road Ahead (for opposing traffic)
+  10. C-001-1 at +(workAreaLength + 10), side=left       TCP Ahead (for opposing traffic)
+
+LAYOUT B — MULTILANE ROAD, RIGHT LANE CLOSED (Figures 8.6, 9.6):
+No TCPs needed unless requested. Traffic stays in left lanes.
+  1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead" (extra sign at high speed)
+  2. C-013-R at -(2*A + LM + B), side=right     "Right Lane Closed Ahead"
+  3. C-013-R at -(A + LM + B), side=right       "Right Lane Closed Ahead" (repeat)
+  4. C-017-3L at -(LM + B), side=right          Merge left arrow (traffic shifts left)
+  5. C-022 at +(workAreaLength + LD), side=right "End Road Work"
+
+LAYOUT C — MULTILANE ROAD, LEFT LANE CLOSED (Figures 8.7, 9.7):
+  Mirror of Layout B but left side: use C-013-L, C-017-3R.
+
+LAYOUT D — TWO-LANE TWO-WAY, BRIEF DURATION <15 MIN (Figure 7.4):
+  1. C-004 at -(A + LM + B), side=right         "Road Work Ahead" (brief duration sign)
+  2. C-001-1 at -(LM + B + 20), side=right      TCP Ahead
+  3. C-027 at -(B/2), side=right                STOP/SLOW paddle
+
+== SELECTION RULES ==
+- Two-lane road + one lane closed → LAYOUT A (TCPs required by MOTI)
+- Multilane + right lane → LAYOUT B
+- Multilane + left lane → LAYOUT C
+- Brief/short duration (<15 min) → LAYOUT D (C-004 instead of C-018-1A)
+- Night work: note additional lighting required, same sign layout
+- If advisory speed is ≥30 km/h below posted: add C-003 between signs 1 and 2 of Layout A/B
+
+== OUTPUT (valid JSON only, no markdown, no backticks, no explanation) ==
+{
+  "summary": "one sentence describing the TMP setup",
+  "reasoning": "layout chosen, speed used, distances calculated, any adjustments",
+  "signs": [
+    {"id":"s1","code":"C-018-1A","label":"Road Work Ahead","distanceMeters":-250,"side":"right","note":""}
+  ],
+  "cones": {"taperLengthMeters":35,"bufferLengthMeters":30,"spacingMeters":10},
+  "workAreaLengthMeters": 30
+}
+side: "right"=right shoulder relative to traffic flow, "left"=left shoulder, "center"=middle of road.
+id: unique string per sign (s1, s2, s3...).
+Always include at minimum: 1 advance warning sign, 1 lane-closed or one-lane sign, merge arrow at taper, End Road Work downstream.`;
+
+    const A_SPACING  = { 50:40,  60:60,  70:80,  80:100, 90:150, 100:150, 110:200, 120:200 };
+    const B_BUFFER   = { 50:30,  60:40,  70:60,  80:80,  90:110, 100:140, 110:170, 120:200 };
+    const LM_TAPER   = { 50:35,  60:55,  70:160, 80:190, 90:210, 100:230, 110:250, 120:280 };
+    const spd = parseInt(details.speedLimit) || 50;
+    const A   = A_SPACING[spd]  || A_SPACING[50];
+    const B   = B_BUFFER[spd]   || B_BUFFER[50];
+    const LM  = LM_TAPER[spd]   || LM_TAPER[50];
+    const isMultilane = /multi|highway|freeway|divided|2\+|3\+|4\+|lane\s*\d/i.test(details.lanesAffected || "");
+    const roadType = isMultilane ? "MULTILANE" : "TWO-LANE TWO-WAY";
+
+    const userMsg = `Generate a MOTI 2020-compliant TMP. Output valid JSON only — no markdown, no backticks, no prose.
+
+SITE DETAILS:
+Location: ${workArea.label || workArea.address || "BC, Canada"}
+Posted speed limit: ${spd} km/h
+Lane(s) affected: ${details.lanesAffected}
+Road type: ${roadType}
+Work type: ${details.workType}
+Time of day: ${details.timeOfDay}
+Traffic travel direction: ${details.trafficDirection}bound
+Work area length: 30 metres
+Site notes: ${details.notes || "None"}
+
+PRE-CALCULATED VALUES FOR ${spd} km/h:
+Sign spacing A = ${A}m | Buffer B = ${B}m | Merge taper LM = ${LM}m
+
+REQUIRED:
+- Select the correct layout (A, B, C, or D) based on road type and lanes affected
+- Use exact distanceMeters formulas from the layout: sign1 at -(2*A+LM+B), sign2 at -(A+LM+B), etc.
+- For two-lane roads: include TCPs (C-027) and opposing-direction signs (C-019, C-001-1 on opposite side)
+- Include C-022 (End Road Work) downstream
+- Output JSON only`;
+
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 1024, system: GEN_SYSTEM, messages: [{ role: "user", content: userMsg }] }),
+      });
+      if (!r.ok) { const e = await r.text(); console.error("[generate-tmp]", e); return json(res, 502, { error: "AI error" }); }
+      const data = await r.json();
+      const text = data.content?.[0]?.text || "";
+      let layout;
+      try { layout = JSON.parse(text.replace(/^```json\s*/i,"").replace(/```\s*$/i,"").trim()); }
+      catch { return json(res, 502, { error: "AI returned invalid layout", raw: text }); }
+      layout.bearing = DIRECTION_BEARING[details.trafficDirection] ?? 0;
+      layout.workAreaCenter = { lat: workArea.lat, lng: workArea.lng };
+      return json(res, 200, layout);
+    } catch (err) {
+      console.error("[generate-tmp] error:", err.message);
+      return json(res, 500, { error: "Internal error" });
+    }
+  }
+
+  // ── Route: Chat assistant ──────────────────────────────────────────────────
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return json(res, 500, { error: "AI service not configured." });
-
-  const { messages } = req.body || {};
   if (!Array.isArray(messages) || messages.length === 0) {
     return json(res, 400, { error: "messages array required." });
   }
