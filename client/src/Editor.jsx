@@ -1362,6 +1362,85 @@ function getConnectorOverlayClass() {
 }
 // ──────────────────────────────────────────────────────────────────────────────
 
+/* =========================
+ * AI Banner component
+ * ========================= */
+const AI_STEPS = [
+  "Reading MOTI 2020 layout requirements…",
+  "Calculating sign spacing for posted speed…",
+  "Selecting advance warning signs…",
+  "Placing merge taper and buffer zone…",
+  "Positioning TCPs and STOP/SLOW paddles…",
+  "Adding downstream End Road Work sign…",
+  "Verifying sign sequence against BC TMM…",
+  "Placing signs on the map…",
+];
+
+function AiBanner({ aiSetup, aiGenerating, aiGenError, onGenerate, onDismiss }) {
+  const [stepIdx, setStepIdx] = React.useState(0);
+  const [dotCount, setDotCount] = React.useState(1);
+
+  React.useEffect(() => {
+    if (!aiGenerating) { setStepIdx(0); return; }
+    const stepTimer = setInterval(() => setStepIdx(i => (i + 1) % AI_STEPS.length), 1800);
+    const dotTimer  = setInterval(() => setDotCount(d => (d % 3) + 1), 500);
+    return () => { clearInterval(stepTimer); clearInterval(dotTimer); };
+  }, [aiGenerating]);
+
+  return (
+    <div className="no-print" style={{
+      background: "linear-gradient(90deg,#7c3aed 0%,#5b21b6 100%)",
+      color: "#fff", flexShrink: 0, fontFamily: "Inter,sans-serif",
+    }}>
+      {aiGenerating ? (
+        <div style={{ padding: "12px 18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div style={{ width: 20, height: 20, border: "2.5px solid rgba(255,255,255,0.4)", borderTopColor: "#fff", borderRadius: "50%", animation: "ai-spin 0.8s linear infinite", flexShrink: 0 }} />
+            <span style={{ fontSize: 13, fontWeight: 700 }}>AI is generating your TMP{".".repeat(dotCount)}</span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+            {AI_STEPS.map((s, i) => (
+              <div key={i} style={{
+                fontSize: 11, padding: "3px 10px", borderRadius: 20,
+                background: i < stepIdx ? "rgba(255,255,255,0.3)" : i === stepIdx ? "#fff" : "rgba(255,255,255,0.1)",
+                color: i === stepIdx ? "#7c3aed" : i < stepIdx ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.4)",
+                fontWeight: i === stepIdx ? 700 : 400,
+                transition: "all 0.4s",
+                whiteSpace: "nowrap",
+              }}>{i < stepIdx ? "✓ " : ""}{s}</div>
+            ))}
+          </div>
+          <div style={{ height: 3, background: "rgba(255,255,255,0.15)", borderRadius: 2, overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${((stepIdx + 1) / AI_STEPS.length) * 100}%`, background: "#fff", borderRadius: 2, transition: "width 1.8s ease" }} />
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px" }}>
+          <span style={{ fontSize: 20 }}>✨</span>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>
+              AI Setup Ready — {aiSetup.details?.speedLimit} km/h {aiSetup.details?.workType} on {aiSetup.details?.lanesAffected} lane
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.85 }}>Confirm the map area looks correct, then click Generate AI Draft to place signs.</div>
+          </div>
+          {aiGenError && (
+            <div style={{ fontSize: 12, background: "rgba(255,80,80,0.25)", border: "1px solid rgba(255,100,100,0.4)", borderRadius: 6, padding: "5px 12px", maxWidth: 280, lineHeight: 1.3 }}>
+              ⚠ {aiGenError}
+            </div>
+          )}
+          <button onClick={onGenerate} style={{
+            background: "#fff", color: "#7c3aed", border: "none", borderRadius: 8,
+            padding: "8px 20px", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
+          }}>✨ Generate AI Draft</button>
+          <button onClick={onDismiss} style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 6, padding: "6px 10px", cursor: "pointer", fontSize: 14 }} title="Dismiss">✕</button>
+        </div>
+      )}
+      <style>{`@keyframes ai-spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
 /** =========================
  * Main Editor
  * ========================= */
@@ -2479,7 +2558,12 @@ useEffect(() => {
         _aiNote: s.note || "",
       };
     }).filter(Boolean);
-    if (newSigns.length) setPlacedSigns(newSigns);
+    if (!newSigns.length) return;
+    // Stagger sign placement so they appear one-by-one on the map
+    setPlacedSigns([]);
+    newSigns.forEach((sign, i) => {
+      setTimeout(() => setPlacedSigns(prev => [...prev, sign]), i * 220);
+    });
   }
 
   async function handleGenerateAiDraft() {
@@ -9896,41 +9980,13 @@ const tileIconStyle = {
         )}
 
         {/* ===== AI Draft Banner ===== */}
-        {aiSetup && !aiDismissed && (
-          <div className="no-print" style={{
-            background: "linear-gradient(90deg, #7c3aed 0%, #6d28d9 100%)",
-            color: "#fff", padding: "10px 16px",
-            display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
-            fontFamily: "Inter, sans-serif",
-          }}>
-            <span style={{ fontSize: 18 }}>✨</span>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>AI Setup Ready — {aiSetup.details?.speedLimit} km/h {aiSetup.details?.workType} on {aiSetup.details?.lanesAffected} lane</div>
-              <div style={{ fontSize: 11, opacity: 0.85 }}>Confirm the map area looks correct, then click Generate AI Draft to place signs.</div>
-            </div>
-            {aiGenError && (
-              <div style={{ fontSize: 12, background: "rgba(255,255,255,0.15)", borderRadius: 6, padding: "4px 10px", maxWidth: 260 }}>{aiGenError}</div>
-            )}
-            <button
-              onClick={handleGenerateAiDraft}
-              disabled={aiGenerating}
-              style={{
-                background: aiGenerating ? "rgba(255,255,255,0.3)" : "#fff",
-                color: aiGenerating ? "#fff" : "#7c3aed",
-                border: "none", borderRadius: 8, padding: "8px 18px",
-                fontWeight: 700, fontSize: 13, cursor: aiGenerating ? "not-allowed" : "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {aiGenerating ? "Generating…" : "Generate AI Draft"}
-            </button>
-            <button
-              onClick={() => { setAiDismissed(true); localStorage.removeItem("tmp_ai_setup"); }}
-              style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 6, padding: "6px 10px", cursor: "pointer", fontSize: 12 }}
-              title="Dismiss"
-            >✕</button>
-          </div>
-        )}
+        {aiSetup && !aiDismissed && <AiBanner
+          aiSetup={aiSetup}
+          aiGenerating={aiGenerating}
+          aiGenError={aiGenError}
+          onGenerate={handleGenerateAiDraft}
+          onDismiss={() => { setAiDismissed(true); localStorage.removeItem("tmp_ai_setup"); }}
+        />}
 
         {/* ===== Map wrapper (relative) so Title Boxes can be absolute above it ===== */}
  <div

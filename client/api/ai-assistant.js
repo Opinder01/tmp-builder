@@ -442,14 +442,24 @@ REQUIRED:
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 1024, system: GEN_SYSTEM, messages: [{ role: "user", content: userMsg }] }),
+        body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 2048, system: GEN_SYSTEM, messages: [{ role: "user", content: userMsg }] }),
       });
       if (!r.ok) { const e = await r.text(); console.error("[generate-tmp]", e); return json(res, 502, { error: "AI error" }); }
       const data = await r.json();
       const text = data.content?.[0]?.text || "";
+      console.log("[generate-tmp] raw:", text.slice(0, 500));
       let layout;
-      try { layout = JSON.parse(text.replace(/^```json\s*/i,"").replace(/```\s*$/i,"").trim()); }
-      catch { return json(res, 502, { error: "AI returned invalid layout", raw: text }); }
+      try {
+        // Strip markdown fences, then extract the first complete JSON object
+        const stripped = text.replace(/```json\s*/gi, "").replace(/```\s*/gi, "").trim();
+        const start = stripped.indexOf("{");
+        const end   = stripped.lastIndexOf("}");
+        if (start === -1 || end === -1) throw new Error("no JSON object found");
+        layout = JSON.parse(stripped.slice(start, end + 1));
+      } catch (e) {
+        console.error("[generate-tmp] parse error:", e.message, "raw:", text.slice(0, 300));
+        return json(res, 502, { error: "AI returned invalid layout" });
+      }
       layout.bearing = DIRECTION_BEARING[details.trafficDirection] ?? 0;
       layout.workAreaCenter = { lat: workArea.lat, lng: workArea.lng };
       return json(res, 200, layout);
