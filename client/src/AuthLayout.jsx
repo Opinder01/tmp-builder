@@ -175,6 +175,20 @@ export default function AuthLayout({ title, children }) {
         backdropFilter: "blur(16px)",
         border: "1px solid rgba(255,255,255,0.15)",
       }}>
+        <a href="/" style={{
+          display: "inline-flex", alignItems: "center", gap: 4,
+          fontSize: 12, color: "#64748b", textDecoration: "none",
+          marginBottom: 14,
+        }}
+          onMouseEnter={e => e.currentTarget.style.color = "#0f172a"}
+          onMouseLeave={e => e.currentTarget.style.color = "#64748b"}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+          Back to home
+        </a>
         <h2 style={{ marginTop: 0, marginBottom: 16, color: "#0f172a", fontSize: 20 }}>{title}</h2>
         {children}
       </div>
