@@ -2558,6 +2558,7 @@ useEffect(() => {
   const [aiDismissed, setAiDismissed] = useState(false);
   // Follow-up questions answered by user before generation
   const [aiAnswers, setAiAnswers] = useState({ flaggers: null, duration: null });
+  const [aiMeasurements, setAiMeasurements] = useState([]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -2575,13 +2576,19 @@ useEffect(() => {
     const bearingRad = (bearing * Math.PI) / 180;
     const centerLat  = workAreaCenter.lat;
     const centerLng  = workAreaCenter.lng;
+    const cosLat     = Math.cos(centerLat * Math.PI / 180);
+
     function offsetLatLng(distMeters, sideOffset = 0) {
       const perpRad = bearingRad + Math.PI / 2;
       const dLat = (distMeters * Math.cos(bearingRad) + sideOffset * Math.cos(perpRad)) / 111320;
-      const dLng = (distMeters * Math.sin(bearingRad) + sideOffset * Math.sin(perpRad)) / (111320 * Math.cos(centerLat * Math.PI / 180));
+      const dLng = (distMeters * Math.sin(bearingRad) + sideOffset * Math.sin(perpRad)) / (111320 * cosLat);
       return { lat: centerLat + dLat, lng: centerLng + dLng };
     }
-    const SIDE_OFFSET = 15;
+
+    // Signs face toward approaching traffic: rotDeg = (bearing + 180) % 360 for right-side signs
+    // Left-side (opposing) signs face the other way: rotDeg = bearing % 360
+    const SIDE_OFFSET = 18; // metres off centreline for sign visibility
+    const now = Date.now();
     const newSigns = layout.signs.map((s, i) => {
       const item = getSignById(s.code);
       if (!item) return null;
@@ -2589,8 +2596,12 @@ useEffect(() => {
       const pos = offsetLatLng(s.distanceMeters, sideMultiplier * SIDE_OFFSET);
       const signW = Math.round((item.defaultWidth ?? 64) * 0.55);
       const signH = Math.round((item.defaultHeight ?? 64) * 0.55);
+      // Signs face toward oncoming traffic (opposite of the direction they serve)
+      const rotDeg = s.side === "left"
+        ? Math.round(bearing % 360)
+        : Math.round((bearing + 180) % 360);
       return {
-        id: `ai_${i}_${Date.now()}`,
+        id: `ai_${i}_${now}`,
         code: item.code,
         src: item.src,
         pos,
@@ -2598,18 +2609,31 @@ useEffect(() => {
         hPx: signH,
         defWPx: signW,
         defHPx: signH,
-        rotDeg: bearing % 180,
+        rotDeg,
         zRef: 17,
         stands: [],
         _aiNote: s.note || "",
       };
     }).filter(Boolean);
     if (!newSigns.length) return;
+
+    // Build measurement annotations from layout.measurements (midpoint positions on map)
+    if (Array.isArray(layout.measurements)) {
+      const annots = layout.measurements.map((m) => {
+        const midDist = (m.fromDist + m.toDist) / 2;
+        const sideMultiplier = m.side === "left" ? -1 : 1;
+        const pos = offsetLatLng(midDist, sideMultiplier * (SIDE_OFFSET + 14));
+        return { pos, label: m.label, zone: m.zone || false };
+      });
+      setAiMeasurements(annots);
+    }
+
     // Stagger sign placement so they appear one-by-one on the map
     setPlacedSigns([]);
     newSigns.forEach((sign, i) => {
       setTimeout(() => setPlacedSigns(prev => [...prev, sign]), i * 220);
     });
+
     // Auto-populate title box comments with layout reference and MOTI notes
     if (layout.suggestedComments || layout.layoutRef) {
       const comments = layout.suggestedComments || layout.layoutRef || "";
@@ -13420,6 +13444,28 @@ height: pendingPictureTool.hPx * elementScale,
                   </React.Fragment>
                 );
               })}
+
+              {/* ─────────────── AI MEASUREMENT ANNOTATIONS ─────────────── */}
+              {aiMeasurements.map((m, i) => (
+                <OverlayViewF key={`aim_${i}`} position={m.pos} mapPaneName="overlayMouseTarget">
+                  <div style={{
+                    transform: "translate(-50%, -50%)",
+                    pointerEvents: "none",
+                    background: m.zone ? "rgba(251,191,36,0.92)" : "rgba(255,255,255,0.93)",
+                    color: m.zone ? "#78350f" : "#1e293b",
+                    border: m.zone ? "1px solid #f59e0b" : "1px solid #cbd5e1",
+                    borderRadius: 5,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    whiteSpace: "nowrap",
+                    boxShadow: "0 1px 4px rgba(0,0,0,0.18)",
+                    letterSpacing: "0.01em",
+                  }}>
+                    {m.label}
+                  </div>
+                </OverlayViewF>
+              ))}
 
             </GoogleMap>
 

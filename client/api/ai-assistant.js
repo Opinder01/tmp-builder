@@ -302,183 +302,135 @@ export default async function handler(req, res) {
 
     const DIRECTION_BEARING = { N:0, NE:45, E:90, SE:135, S:180, SW:225, W:270, NW:315 };
 
-    const GEN_SYSTEM = `You are a BC traffic management plan expert. Generate MOTI 2020-compliant TMP sign layouts exactly matching official BC TMM figures.
+    // ── Deterministic sign placement (server computes all positions from MOTI tables) ──
+    const A_SPACING = { 50:40, 60:60, 70:80, 80:100, 90:150, 100:150, 110:200, 120:200 };
+    const B_BUFFER  = { 50:30, 60:40, 70:60, 80:80,  90:110, 100:140, 110:170, 120:200 };
+    const LM_TAPER  = { 50:35, 60:55, 70:160, 80:190, 90:210, 100:230, 110:250, 120:280 };
+    const LD = 30;
 
-== AVAILABLE SIGN CODES (ONLY use codes from this list) ==
-Advance Warning: C-018-1A (Road Work Ahead — long-duration), C-004 (Road Work Ahead — brief <15min), C-002-1, C-002-3
-Advisory Speed: C-003 (Advisory Speed tab, used with another sign), C-003-A
-Lane Closed Ahead: C-013-L (Left Lane Closed Ahead), C-013-R (Right Lane Closed Ahead)
-One-Lane: C-019 (One Lane Road Ahead), C-019-T
-Flagger: C-001-1 (Traffic Control Person Ahead / TCP Ahead — placed close to taper), C-001-2 (Flagger Ahead)
-Flag Person Alternating: C-020-1LR (Flag Person Both Directions), C-020-2L (Flag Person — traffic from left), C-020-2R (Flag Person — traffic from right)
-Merge Arrows: C-017-3L (merge left arrow), C-017-3R (merge right arrow)
-Merge Signs: C-018-1A, C-018-2A, C-018-3A, C-018-4A
-Lane Guidance: C-014, C-015, C-016, C-017-1, C-017-2A, C-017-2B
-TCP Equipment: C-027 (STOP/SLOW paddle), C-029 (Prepare to Stop)
-End Zone: C-022 (End Road Work), C-024, C-028
-Arrow Boards: C-030-1A (single arrow right), C-030-2, C-030-3A, C-030-4A, C-030-5AL (sequential arrow left), C-030-5AR (sequential arrow right)
-Regulatory: R-001 (Speed Limit), R-001-Ta, R-002, R-003 (Speed Limit Ahead), R-004 (Max Speed/Construction Speed Limit)
-Other: C-005-A, C-005-B, C-005-C
+    const spd     = parseInt(details.speedLimit) || 50;
+    const A       = A_SPACING[spd] || A_SPACING[50];
+    const B       = B_BUFFER[spd]  || B_BUFFER[50];
+    const LM      = LM_TAPER[spd]  || LM_TAPER[50];
+    const workLen = workArea.lengthM || 30;
+    const isBrief = details.workDuration === "brief";
+    const isMultilane = /multi|highway|freeway|divided/i.test(details.lanesAffected || "");
+    const laneSide    = details.lanesAffected === "left" ? "left" : "right";
+    const oppSide     = laneSide === "left" ? "right" : "left";
+    const mergeCode   = laneSide === "left" ? "C-017-3L" : "C-017-3R";
+    const laneCode    = laneSide === "left" ? "C-013-L"  : "C-013-R";
 
-== MOTI 2020 TABLE A & B — BY POSTED SPEED ==
-Speed (km/h)       | 50   | 60   | 70   | 80   | 90   | 100
-Sign spacing  (A)  | 40m  | 60m  | 80m  | 100m | 150m | 150m
-Buffer space  (B)  | 30m  | 40m  | 60m  | 80m  | 110m | 140m
-Merge taper   (LM) | 35m  | 55m  | 160m | 190m | 210m | 230m
-Downstream    (LD) | 30m  | 30m  | 30m  | 30m  | 30m  | 30m
-Run-in length (LR) | 40m  | 50m  | 60m  | 60m  | 70m  | 80m
+    let layoutRef, layoutName, signs, cones;
 
-Cone spacing in taper (C): 10m at 50-60 km/h; 15m at 70+ km/h
+    if (isBrief) {
+      layoutRef  = "Fig.7.4";
+      layoutName = "Layout D — Two-Lane Two-Way, Brief Duration (<15 min)";
+      signs = [
+        { id:"s1", code:"C-004",   label:"Road Work Ahead",  distanceMeters:-(A+LM+B),       side:laneSide, note:`${A+LM+B}m upstream` },
+        { id:"s2", code:"C-001-1", label:"TCP Ahead",        distanceMeters:-(LM+B+20),       side:laneSide, note:`${LM+B+20}m upstream` },
+        { id:"s3", code:"C-027",   label:"STOP/SLOW — TCP",  distanceMeters:-Math.round(B/2), side:laneSide, note:"upstream TCP" },
+        { id:"s4", code:"C-027",   label:"STOP/SLOW — TCP",  distanceMeters:workLen+10,       side:laneSide, note:"downstream TCP" },
+        { id:"s5", code:"C-022",   label:"End Road Work",    distanceMeters:workLen+LD,       side:laneSide, note:"end of work zone" },
+      ];
+    } else if (isMultilane && laneSide === "left") {
+      layoutRef  = "Fig.8.7";
+      layoutName = "Layout C — Multilane, Left Lane Closed";
+      signs = [
+        { id:"s1", code:"C-018-1A", label:"Road Work Ahead",        distanceMeters:-(3*A+LM+B), side:"left",  note:`${3*A+LM+B}m upstream` },
+        { id:"s2", code:"C-013-L",  label:"Left Lane Closed Ahead", distanceMeters:-(2*A+LM+B), side:"left",  note:`${2*A+LM+B}m upstream` },
+        { id:"s3", code:"C-013-L",  label:"Left Lane Closed Ahead", distanceMeters:-(A+LM+B),   side:"left",  note:`${A+LM+B}m upstream` },
+        { id:"s4", code:"C-017-3R", label:"Merge Right",            distanceMeters:-(LM+B),     side:"left",  note:`taper ${LM+B}m upstream` },
+        { id:"s5", code:"C-022",    label:"End Road Work",          distanceMeters:workLen+LD,  side:"left",  note:"end of work zone" },
+      ];
+    } else if (isMultilane) {
+      layoutRef  = "Fig.8.6";
+      layoutName = "Layout B — Multilane, Right Lane Closed";
+      signs = [
+        { id:"s1", code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:-(3*A+LM+B), side:"right", note:`${3*A+LM+B}m upstream` },
+        { id:"s2", code:"C-013-R",  label:"Right Lane Closed Ahead", distanceMeters:-(2*A+LM+B), side:"right", note:`${2*A+LM+B}m upstream` },
+        { id:"s3", code:"C-013-R",  label:"Right Lane Closed Ahead", distanceMeters:-(A+LM+B),   side:"right", note:`${A+LM+B}m upstream` },
+        { id:"s4", code:"C-017-3L", label:"Merge Left",              distanceMeters:-(LM+B),     side:"right", note:`taper ${LM+B}m upstream` },
+        { id:"s5", code:"C-022",    label:"End Road Work",           distanceMeters:workLen+LD,  side:"right", note:"end of work zone" },
+      ];
+    } else {
+      // LAYOUT A — Two-lane two-way, single lane closure with TCPs (most common)
+      layoutRef  = "Fig.7.8.1";
+      layoutName = `Layout A — Two-Lane Two-Way, ${laneSide === "left" ? "Left" : "Right"} Lane Closed, with TCPs`;
+      signs = [
+        // Approach A — upstream, closed lane side
+        { id:"s1",  code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:-(3*A+LM+B),     side:laneSide, note:`${3*A+LM+B}m upstream (3A)` },
+        { id:"s2",  code:laneCode,   label:"Lane Closed Ahead",       distanceMeters:-(2*A+LM+B),     side:laneSide, note:`${2*A+LM+B}m upstream (2A)` },
+        { id:"s3",  code:"C-001-1",  label:"TCP Ahead",               distanceMeters:-(A+LM+B),       side:laneSide, note:`${A+LM+B}m upstream (1A)` },
+        { id:"s4",  code:mergeCode,  label:"Merge Arrow",             distanceMeters:-(LM+B),         side:laneSide, note:`${LM+B}m upstream (taper start)` },
+        { id:"s5",  code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:-Math.round(B/2),side:laneSide, note:`${Math.round(B/2)}m upstream (buffer mid)` },
+        // Approach A downstream + end
+        { id:"s6",  code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:workLen+10,       side:laneSide, note:"downstream TCP" },
+        { id:"s7",  code:"C-022",    label:"End Road Work",           distanceMeters:workLen+LD,       side:laneSide, note:"end of work zone" },
+        // Approach B — opposing traffic, open lane side
+        { id:"s8",  code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:workLen+LD+2*A,  side:oppSide,  note:"opposing 2A from taper" },
+        { id:"s9",  code:"C-019",    label:"One Lane Road Ahead",     distanceMeters:workLen+LD+A,    side:oppSide,  note:"opposing 1A from taper" },
+        { id:"s10", code:"C-001-1",  label:"TCP Ahead",               distanceMeters:workLen+LD+20,   side:oppSide,  note:"opposing TCP Ahead" },
+        { id:"s11", code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:workLen+10,       side:oppSide,  note:"opposing TCP" },
+        { id:"s12", code:"C-022",    label:"End Road Work",           distanceMeters:-(LM+B+2*A),     side:oppSide,  note:"opposing end of work zone" },
+      ];
+    }
 
-== FIVE WORK ZONE AREAS (in order, approaching traffic direction) ==
-1. ADVANCE WARNING AREA — signs warn drivers; spaced A apart
-2. TRANSITION AREA (TAPER) — LM merge taper; channelizing devices at spacing C
-3. BUFFER ZONE — length B; completely empty (no workers, equipment, materials)
-4. WORK ACTIVITY AREA — where work happens
-5. TERMINATION AREA — 30m downstream taper (LD); end sign
+    cones = { taperLengthMeters:LM, bufferLengthMeters:B, spacingMeters:spd <= 60 ? 10 : 15 };
 
-distanceMeters reference: 0 = start of work activity area (end of buffer)
-Negative = upstream of work area; Positive = downstream of work area
+    // Distance annotations between consecutive Approach-A signs (sorted by position)
+    const approachASigns = signs.filter(s => s.side === laneSide).sort((a,b) => a.distanceMeters - b.distanceMeters);
+    const measurements = [];
+    for (let i = 0; i < approachASigns.length - 1; i++) {
+      const dist = Math.round(approachASigns[i+1].distanceMeters - approachASigns[i].distanceMeters);
+      if (dist > 0) measurements.push({ fromDist: approachASigns[i].distanceMeters, toDist: approachASigns[i+1].distanceMeters, label:`${dist}m`, side:laneSide });
+    }
+    // Key zone labels
+    measurements.push({ fromDist:-(LM+B), toDist:-B, label:`Taper ${LM}m`, side:laneSide, zone:true });
+    measurements.push({ fromDist:-B,       toDist:0,  label:`Buffer ${B}m`, side:laneSide, zone:true });
 
-== SIGN PLACEMENT DISTANCES FROM distanceMeters=0 (work area start) ==
-Advance sign 1 (C-018-1A): -(3*A + LM + B)  → furthest upstream (3A from taper)
-Advance sign 2 (C-013-R/L): -(2*A + LM + B) → 2A from taper
-Advance sign 3 (C-001-1):   -(A + LM + B)   → 1A from taper (TCP Ahead)
-Merge arrow (C-017-3R/L):   -(LM + B)        → at taper start
-TCP paddle (C-027):          -(B/2)           → upstream TCP position
-[Buffer zone: from -(B) to 0]
-[Work area: 0 to +workAreaLength]
-TCP paddle (C-027):          +(workAreaLength + 10)  → downstream TCP
-End Road Work (C-022):       +(workAreaLength + LD)  → downstream
+    const suggestedComments = [
+      "Plan is prepared according to the BC TMM MOTI 2020",
+      `${layoutRef} — ${layoutName}`,
+      "TCPs assist traffic, pedestrians, cyclists when required",
+      "Distance between signs may be shortened due to urban conditions",
+      `Posted speed: ${spd} km/h | Sign spacing A=${A}m | Buffer B=${B}m | Taper LM=${LM}m`,
+    ].join("\n");
 
-== STANDARD LAYOUTS (match these exactly) ==
-
-LAYOUT A — TWO-LANE TWO-WAY ROAD, SINGLE LANE CLOSURE WITH TCPs (Figure 7.8, 7.8.1, 7.8.2):
-This is the most common BC TMP layout. TCPs are REQUIRED for any lane closure on a 2-lane road.
-Signs for APPROACH A — traffic from the upstream (closed lane) side:
-  s1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead" (3A from taper — furthest back)
-  s2. C-013-R  at -(2*A + LM + B), side=right   "Right Lane Closed Ahead" (2A from taper)
-  s3. C-001-1  at -(A + LM + B),   side=right   "Traffic Control Person Ahead" (1A from taper)
-  s4. C-017-3R at -(LM + B),       side=right   Merge right arrow (at taper start)
-  s5. C-027    at -(B/2),           side=right   STOP/SLOW paddle — upstream TCP
-  [Work area: 0 to +workAreaLength]
-  s6. C-027    at +(workAreaLength + 10), side=right   STOP/SLOW paddle — downstream TCP
-  s7. C-022    at +(workAreaLength + LD), side=right   "End Road Work"
-
-Signs for APPROACH B — opposing direction traffic (the open lane flowing through):
-  s8.  C-018-1A at +(workAreaLength + LD + 2*A), side=left  "Road Work Ahead" (furthest from work zone)
-  s9.  C-019    at +(workAreaLength + LD + A),   side=left  "One Lane Road Ahead"
-  s10. C-001-1  at +(workAreaLength + LD + 20),  side=left  "Traffic Control Person Ahead"
-  s11. C-027    at +(workAreaLength + 10),        side=left  STOP/SLOW paddle — opposing TCP
-  s12. C-022    at -(LM + B + 2*A),              side=left  "End Road Work" for opposing end
-
-LAYOUT B — MULTILANE ROAD, RIGHT LANE CLOSED (Figures 8.6, 9.6):
-No TCPs needed unless requested. Traffic stays in left lanes.
-  1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead"
-  2. C-013-R   at -(2*A + LM + B), side=right  "Right Lane Closed Ahead"
-  3. C-013-R   at -(A + LM + B),  side=right   "Right Lane Closed Ahead" (repeat)
-  4. C-017-3L  at -(LM + B),      side=right   Merge left arrow
-  5. C-022     at +(workAreaLength + LD), side=right  "End Road Work"
-
-LAYOUT C — MULTILANE ROAD, LEFT LANE CLOSED (Figures 8.7, 9.7):
-  Mirror of Layout B: use C-013-L and C-017-3R instead.
-
-LAYOUT D — TWO-LANE TWO-WAY, BRIEF DURATION <15 MIN (Figure 7.4):
-  1. C-004    at -(A + LM + B),    side=right  "Road Work Ahead" (brief sign)
-  2. C-001-1  at -(LM + B + 20),  side=right  "Traffic Control Person Ahead"
-  3. C-027    at -(B/2),           side=right  STOP/SLOW paddle
-
-== SELECTION RULES ==
-- Two-lane road + one lane closed → LAYOUT A (TCPs required by MOTI)
-- Multilane + right lane → LAYOUT B
-- Multilane + left lane → LAYOUT C
-- Brief duration (<15 min) → LAYOUT D (C-004 instead of C-018-1A)
-- Night work: same sign layout, note additional lighting required
-- If advisory speed is ≥30 km/h below posted: add C-003 between signs s1 and s2
-
-== OUTPUT (valid JSON only, no markdown, no backticks, no explanation) ==
-{
-  "layoutRef": "Fig.7.8.1",
-  "summary": "one sentence describing the TMP setup",
-  "reasoning": "layout chosen, speed used, distances calculated",
-  "suggestedComments": "Plan is prepared according to the BC TMM MOTI 2020\\nFig.7.8.1 — Two-Lane Two-Way, Right Lane Closed, with TCPs\\nTCPs assist traffic, pedestrians, cyclists when required\\nDistance between signs may be shortened due to urban conditions\\nSpeed: 50 km/h",
-  "signs": [
-    {"id":"s1","code":"C-018-1A","label":"Road Work Ahead","distanceMeters":-185,"side":"right","note":"3A from taper"}
-  ],
-  "cones": {"taperLengthMeters":35,"bufferLengthMeters":30,"spacingMeters":10},
-  "workAreaLengthMeters": 30
-}
-side: "right"=right shoulder of traffic flow direction, "left"=left shoulder, "center"=middle.
-id: unique string (s1, s2, s3...).
-layoutRef: official MOTI figure reference used (e.g. "Fig.7.8.1", "Fig.8.6", "Fig.7.4").
-suggestedComments: multi-line string with MOTI reference, layout name, standard notes, and speed — use \\n for newlines.
-ALWAYS generate ALL signs for the chosen layout (Approach A + Approach B for Layout A = 12 signs minimum).`;
-
-    const A_SPACING  = { 50:40,  60:60,  70:80,  80:100, 90:150, 100:150, 110:200, 120:200 };
-    const B_BUFFER   = { 50:30,  60:40,  70:60,  80:80,  90:110, 100:140, 110:170, 120:200 };
-    const LM_TAPER   = { 50:35,  60:55,  70:160, 80:190, 90:210, 100:230, 110:250, 120:280 };
-    const spd = parseInt(details.speedLimit) || 50;
-    const A   = A_SPACING[spd]  || A_SPACING[50];
-    const B   = B_BUFFER[spd]   || B_BUFFER[50];
-    const LM  = LM_TAPER[spd]   || LM_TAPER[50];
-    const isMultilane = /multi|highway|freeway|divided|2\+|3\+|4\+|lane\s*\d/i.test(details.lanesAffected || "");
-    const roadType = isMultilane ? "MULTILANE" : "TWO-LANE TWO-WAY";
-
-    const userMsg = `Generate a MOTI 2020-compliant TMP. Output valid JSON only — no markdown, no backticks, no prose.
-
-SITE DETAILS:
+    // Ask Claude AI only for a 1-sentence summary + reasoning (no sign calculation)
+    const GEN_SYSTEM = `You are a BC MOTI traffic management plan expert. The sign layout has already been computed. Write 1-2 sentences describing this TMP setup in plain language for a contractor. Be specific: mention the layout type, speed, road type, and what the TCPs/flaggers do. Do not include JSON or lists.`;
+    const userMsg = `Describe this TMP in 1-2 plain sentences:
+Layout: ${layoutName} (${layoutRef})
+Speed: ${spd} km/h
 Location: ${workArea.label || workArea.address || "BC, Canada"}
-Posted speed limit: ${spd} km/h
-Lane(s) affected: ${details.lanesAffected}
-Road type: ${roadType}
-Work type: ${details.workType}
-Time of day: ${details.timeOfDay}
-Traffic travel direction: ${details.trafficDirection}bound
-Work area length: 30 metres
-Site notes: ${details.notes || "None"}
-Flaggers / TCPs required: ${details.needsFlaggers === true ? "YES — include C-001-1 TCP Ahead and C-027 STOP/SLOW paddle signs" : details.needsFlaggers === false ? "NO — no flagger signs needed" : "unknown — include if MOTI requires it for this road type and speed"}
-Work duration: ${details.workDuration === "brief" ? "BRIEF (<15 min) — use C-004 not C-018-1A; Layout D" : details.workDuration === "long" ? "LONG (>1 day) — use C-018-1A; barricades at both ends" : "SHORT (single day) — use C-018-1A for long setups or C-004 for simple"}
+Work type: ${details.workType || "road work"}
+Flaggers: ${details.needsFlaggers === true ? "YES" : details.needsFlaggers === false ? "NO" : "per MOTI rules"}
+Work duration: ${details.workDuration || "not specified"}
+Signs: ${signs.length} signs placed at exact MOTI distances (A=${A}m, B=${B}m, LM=${LM}m)`;
 
-PRE-CALCULATED VALUES FOR ${spd} km/h:
-Sign spacing A = ${A}m | Buffer B = ${B}m | Merge taper LM = ${LM}m
-
-CRITICAL RULES:
-- Select the correct layout (A, B, C, or D) based on road type, lanes affected, and duration
-- Use exact distanceMeters numbers: sign1 at -(2*A+LM+B), sign2 at -(A+LM+B), TCP at -(LM+B+20), merge arrow at -(LM+B)
-- Do NOT include any measurement objects — signs only
-- If flaggers=YES or Layout A: include C-027 STOP/SLOW paddles at both ends of work area
-- Include C-022 (End Road Work) downstream after work area
-- Output valid JSON only`;
+    let summary = `${layoutName}: ${signs.length} signs placed per MOTI 2020 at ${spd} km/h spacing (A=${A}m, B=${B}m, LM=${LM}m).`;
+    let reasoning = `Server computed all positions from MOTI Table B. Layout selected: ${layoutName}.`;
 
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 2048, system: GEN_SYSTEM, messages: [{ role: "user", content: userMsg }] }),
+        body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 256, system: GEN_SYSTEM, messages: [{ role: "user", content: userMsg }] }),
       });
-      if (!r.ok) { const e = await r.text(); console.error("[generate-tmp]", e); return json(res, 502, { error: "AI error" }); }
-      const data = await r.json();
-      const text = data.content?.[0]?.text || "";
-      console.log("[generate-tmp] raw:", text.slice(0, 500));
-      let layout;
-      try {
-        // Strip markdown fences, then extract the first complete JSON object
-        const stripped = text.replace(/```json\s*/gi, "").replace(/```\s*/gi, "").trim();
-        const start = stripped.indexOf("{");
-        const end   = stripped.lastIndexOf("}");
-        if (start === -1 || end === -1) throw new Error("no JSON object found");
-        layout = JSON.parse(stripped.slice(start, end + 1));
-      } catch (e) {
-        console.error("[generate-tmp] parse error:", e.message, "raw:", text.slice(0, 300));
-        return json(res, 502, { error: "AI returned invalid layout" });
+      if (r.ok) {
+        const data = await r.json();
+        const text = (data.content?.[0]?.text || "").trim();
+        if (text) summary = text;
       }
-      layout.bearing = DIRECTION_BEARING[details.trafficDirection] ?? 0;
-      layout.workAreaCenter = { lat: workArea.lat, lng: workArea.lng };
-      return json(res, 200, layout);
-    } catch (err) {
-      console.error("[generate-tmp] error:", err.message);
-      return json(res, 500, { error: "Internal error" });
-    }
+    } catch (_) { /* use fallback summary */ }
+
+    const layout = {
+      layoutRef, summary, reasoning: reasoning + " " + summary, suggestedComments,
+      signs, cones, workAreaLengthMeters: workLen, measurements,
+      bearing: DIRECTION_BEARING[details.trafficDirection] ?? 0,
+      workAreaCenter: { lat: workArea.lat, lng: workArea.lng },
+    };
+    console.log("[generate-tmp] layout signs:", signs.length, "speed:", spd, "layout:", layoutRef);
+    return json(res, 200, layout);
   }
 
   // ── Route: Chat assistant ──────────────────────────────────────────────────
