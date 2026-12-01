@@ -341,69 +341,78 @@ distanceMeters reference: 0 = start of work activity area (end of buffer)
 Negative = upstream of work area; Positive = downstream of work area
 
 == SIGN PLACEMENT DISTANCES FROM distanceMeters=0 (work area start) ==
-Advance sign 1 (C-018-1A): -(2*A + LM + B)  → furthest upstream
-Advance sign 2 (C-013-R/L or C-019): -(A + LM + B)
-TCP Ahead (C-001-1): -(LM + B + 20)  → just before taper on right shoulder
-Merge arrow (C-017-3R/L): -(LM + B)  → at taper start
+Advance sign 1 (C-018-1A): -(3*A + LM + B)  → furthest upstream (3A from taper)
+Advance sign 2 (C-013-R/L): -(2*A + LM + B) → 2A from taper
+Advance sign 3 (C-001-1):   -(A + LM + B)   → 1A from taper (TCP Ahead)
+Merge arrow (C-017-3R/L):   -(LM + B)        → at taper start
+TCP paddle (C-027):          -(B/2)           → upstream TCP position
 [Buffer zone: from -(B) to 0]
 [Work area: 0 to +workAreaLength]
-End Road Work (C-022): +(workAreaLength + LD)  → downstream
+TCP paddle (C-027):          +(workAreaLength + 10)  → downstream TCP
+End Road Work (C-022):       +(workAreaLength + LD)  → downstream
 
 == STANDARD LAYOUTS (match these exactly) ==
 
-LAYOUT A — TWO-LANE TWO-WAY ROAD, SINGLE LANE CLOSURE WITH TCPs (Figures 7.8.1, 7.8.2):
-This is the most common layout. Required for all lane closures on 2-lane roads.
-Signs for traffic approaching from upstream (closed side):
-  1. C-018-1A at -(2*A + LM + B), side=right   "Road Work Ahead"
-  2. C-013-R at -(A + LM + B), side=right       "Right Lane Closed Ahead" (or C-013-L for left lane)
-  3. C-001-1 at -(LM + B + 20), side=right      "Traffic Control Person Ahead"
-  4. C-017-3R at -(LM + B), side=right           Merge right arrow (or C-017-3L for left)
-  5. C-027 at -(B/2), side=right                 STOP/SLOW paddle (TCP at upstream end)
-  Work area: 0 to +workAreaLength
-  6. C-027 at +(workAreaLength + 10), side=left  STOP/SLOW paddle (TCP at downstream end)
-  7. C-022 at +(workAreaLength + LD), side=right "End Road Work"
-Also add opposing direction signs (place on opposite side, same distances):
-  8. C-018-1A at +(workAreaLength + LD + A), side=left  Road Work Ahead (for opposing traffic)
-  9. C-019 at +(workAreaLength + LD), side=left          One Lane Road Ahead (for opposing traffic)
-  10. C-001-1 at +(workAreaLength + 10), side=left       TCP Ahead (for opposing traffic)
+LAYOUT A — TWO-LANE TWO-WAY ROAD, SINGLE LANE CLOSURE WITH TCPs (Figure 7.8, 7.8.1, 7.8.2):
+This is the most common BC TMP layout. TCPs are REQUIRED for any lane closure on a 2-lane road.
+Signs for APPROACH A — traffic from the upstream (closed lane) side:
+  s1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead" (3A from taper — furthest back)
+  s2. C-013-R  at -(2*A + LM + B), side=right   "Right Lane Closed Ahead" (2A from taper)
+  s3. C-001-1  at -(A + LM + B),   side=right   "Traffic Control Person Ahead" (1A from taper)
+  s4. C-017-3R at -(LM + B),       side=right   Merge right arrow (at taper start)
+  s5. C-027    at -(B/2),           side=right   STOP/SLOW paddle — upstream TCP
+  [Work area: 0 to +workAreaLength]
+  s6. C-027    at +(workAreaLength + 10), side=right   STOP/SLOW paddle — downstream TCP
+  s7. C-022    at +(workAreaLength + LD), side=right   "End Road Work"
+
+Signs for APPROACH B — opposing direction traffic (the open lane flowing through):
+  s8.  C-018-1A at +(workAreaLength + LD + 2*A), side=left  "Road Work Ahead" (furthest from work zone)
+  s9.  C-019    at +(workAreaLength + LD + A),   side=left  "One Lane Road Ahead"
+  s10. C-001-1  at +(workAreaLength + LD + 20),  side=left  "Traffic Control Person Ahead"
+  s11. C-027    at +(workAreaLength + 10),        side=left  STOP/SLOW paddle — opposing TCP
+  s12. C-022    at -(LM + B + 2*A),              side=left  "End Road Work" for opposing end
 
 LAYOUT B — MULTILANE ROAD, RIGHT LANE CLOSED (Figures 8.6, 9.6):
 No TCPs needed unless requested. Traffic stays in left lanes.
-  1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead" (extra sign at high speed)
-  2. C-013-R at -(2*A + LM + B), side=right     "Right Lane Closed Ahead"
-  3. C-013-R at -(A + LM + B), side=right       "Right Lane Closed Ahead" (repeat)
-  4. C-017-3L at -(LM + B), side=right          Merge left arrow (traffic shifts left)
-  5. C-022 at +(workAreaLength + LD), side=right "End Road Work"
+  1. C-018-1A at -(3*A + LM + B), side=right   "Road Work Ahead"
+  2. C-013-R   at -(2*A + LM + B), side=right  "Right Lane Closed Ahead"
+  3. C-013-R   at -(A + LM + B),  side=right   "Right Lane Closed Ahead" (repeat)
+  4. C-017-3L  at -(LM + B),      side=right   Merge left arrow
+  5. C-022     at +(workAreaLength + LD), side=right  "End Road Work"
 
 LAYOUT C — MULTILANE ROAD, LEFT LANE CLOSED (Figures 8.7, 9.7):
-  Mirror of Layout B but left side: use C-013-L, C-017-3R.
+  Mirror of Layout B: use C-013-L and C-017-3R instead.
 
 LAYOUT D — TWO-LANE TWO-WAY, BRIEF DURATION <15 MIN (Figure 7.4):
-  1. C-004 at -(A + LM + B), side=right         "Road Work Ahead" (brief duration sign)
-  2. C-001-1 at -(LM + B + 20), side=right      TCP Ahead
-  3. C-027 at -(B/2), side=right                STOP/SLOW paddle
+  1. C-004    at -(A + LM + B),    side=right  "Road Work Ahead" (brief sign)
+  2. C-001-1  at -(LM + B + 20),  side=right  "Traffic Control Person Ahead"
+  3. C-027    at -(B/2),           side=right  STOP/SLOW paddle
 
 == SELECTION RULES ==
 - Two-lane road + one lane closed → LAYOUT A (TCPs required by MOTI)
 - Multilane + right lane → LAYOUT B
 - Multilane + left lane → LAYOUT C
-- Brief/short duration (<15 min) → LAYOUT D (C-004 instead of C-018-1A)
-- Night work: note additional lighting required, same sign layout
-- If advisory speed is ≥30 km/h below posted: add C-003 between signs 1 and 2 of Layout A/B
+- Brief duration (<15 min) → LAYOUT D (C-004 instead of C-018-1A)
+- Night work: same sign layout, note additional lighting required
+- If advisory speed is ≥30 km/h below posted: add C-003 between signs s1 and s2
 
 == OUTPUT (valid JSON only, no markdown, no backticks, no explanation) ==
 {
+  "layoutRef": "Fig.7.8.1",
   "summary": "one sentence describing the TMP setup",
-  "reasoning": "layout chosen, speed used, distances calculated, any adjustments",
+  "reasoning": "layout chosen, speed used, distances calculated",
+  "suggestedComments": "Plan is prepared according to the BC TMM MOTI 2020\\nFig.7.8.1 — Two-Lane Two-Way, Right Lane Closed, with TCPs\\nTCPs assist traffic, pedestrians, cyclists when required\\nDistance between signs may be shortened due to urban conditions\\nSpeed: 50 km/h",
   "signs": [
-    {"id":"s1","code":"C-018-1A","label":"Road Work Ahead","distanceMeters":-250,"side":"right","note":""}
+    {"id":"s1","code":"C-018-1A","label":"Road Work Ahead","distanceMeters":-185,"side":"right","note":"3A from taper"}
   ],
   "cones": {"taperLengthMeters":35,"bufferLengthMeters":30,"spacingMeters":10},
   "workAreaLengthMeters": 30
 }
-side: "right"=right shoulder relative to traffic flow, "left"=left shoulder, "center"=middle of road.
-id: unique string per sign (s1, s2, s3...).
-Always include at minimum: 1 advance warning sign, 1 lane-closed or one-lane sign, merge arrow at taper, End Road Work downstream.`;
+side: "right"=right shoulder of traffic flow direction, "left"=left shoulder, "center"=middle.
+id: unique string (s1, s2, s3...).
+layoutRef: official MOTI figure reference used (e.g. "Fig.7.8.1", "Fig.8.6", "Fig.7.4").
+suggestedComments: multi-line string with MOTI reference, layout name, standard notes, and speed — use \\n for newlines.
+ALWAYS generate ALL signs for the chosen layout (Approach A + Approach B for Layout A = 12 signs minimum).`;
 
     const A_SPACING  = { 50:40,  60:60,  70:80,  80:100, 90:150, 100:150, 110:200, 120:200 };
     const B_BUFFER   = { 50:30,  60:40,  70:60,  80:80,  90:110, 100:140, 110:170, 120:200 };

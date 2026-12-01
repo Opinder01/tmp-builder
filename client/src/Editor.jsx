@@ -2610,6 +2610,17 @@ useEffect(() => {
     newSigns.forEach((sign, i) => {
       setTimeout(() => setPlacedSigns(prev => [...prev, sign]), i * 220);
     });
+    // Auto-populate title box comments with layout reference and MOTI notes
+    if (layout.suggestedComments || layout.layoutRef) {
+      const comments = layout.suggestedComments || layout.layoutRef || "";
+      setInsertObjects(prev =>
+        prev.map(o =>
+          o.kind === "title_box"
+            ? { ...o, data: { ...o.data, comments } }
+            : o
+        )
+      );
+    }
   }
 
   async function handleGenerateAiDraft() {
