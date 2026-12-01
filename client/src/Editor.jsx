@@ -7382,41 +7382,43 @@ useEffect(() => {
 
       if (uiDrag.type === "resizeScale") {
         const { id, corner, startSize, startPointerPx, startPos } = uiDrag;
-        const zRef = startSize?.zRef ?? ELEMENT_BASE_ZOOM;
+        const { wPx: startW, hPx: startH, startVisualW, startVisualH } = startSize;
+
+        // Frozen kPlan from drag-start
+        const kPlan = startVisualW / startW;
+
         const dx = curPointerPx.x - startPointerPx.x;
         const dy = curPointerPx.y - startPointerPx.y;
-        const baseDx = unscalePx(dx, zRef);
-        const baseDy = unscalePx(dy, zRef);
-        let w = startSize.wPx;
-        let h = startSize.hPx;
-        if      (corner === "se") { w = startSize.wPx + baseDx; h = startSize.hPx + baseDy; }
-        else if (corner === "sw") { w = startSize.wPx - baseDx; h = startSize.hPx + baseDy; }
-        else if (corner === "ne") { w = startSize.wPx + baseDx; h = startSize.hPx - baseDy; }
-        else if (corner === "nw") { w = startSize.wPx - baseDx; h = startSize.hPx - baseDy; }
-        else if (corner === "e")  { w = startSize.wPx + baseDx; }
-        else if (corner === "w")  { w = startSize.wPx - baseDx; }
-        else if (corner === "s")  { h = startSize.hPx + baseDy; }
-        else if (corner === "n")  { h = startSize.hPx - baseDy; }
-        // Minimum size only — no maximum cap
-        w = Math.max(60, w);
-        h = Math.max(20, h);
-        // Edge-anchored: shift center so opposite edge stays fixed
-        let csx = 0, csy = 0;
-        if      (corner === "se") { csx =  dx / 2; csy =  dy / 2; }
-        else if (corner === "sw") { csx = -dx / 2; csy =  dy / 2; }
-        else if (corner === "ne") { csx =  dx / 2; csy = -dy / 2; }
-        else if (corner === "nw") { csx = -dx / 2; csy = -dy / 2; }
-        else if (corner === "e")  { csx =  dx / 2; }
-        else if (corner === "w")  { csx = -dx / 2; }
-        else if (corner === "s")  { csy =  dy / 2; }
-        else if (corner === "n")  { csy = -dy / 2; }
+
+        // Direction from anchor corner to dragged corner (normalized, in visual px)
+        const diagLen = Math.sqrt(startVisualW ** 2 + startVisualH ** 2);
+        const dirX = (corner.includes("e") ? startVisualW : -startVisualW) / diagLen;
+        const dirY = (corner.includes("s") ? startVisualH : -startVisualH) / diagLen;
+
+        // Project pointer delta onto diagonal → scale factor
+        const proj = dx * dirX + dy * dirY;
+        const sf = Math.max(0.05, (diagLen + proj) / diagLen);
+
+        // Clamp to sensible visual limits
+        const newVisualW = Math.max(60, Math.min(1200, startVisualW * sf));
+        const newVisualH = Math.max(20, Math.min(600, startVisualH * sf));
+
+        const newW = newVisualW / kPlan;
+        const newH = newVisualH / kPlan;
+
+        // Center shifts by half actual visual size change with correct sign per corner
+        const signX = corner.includes("e") ? +1 : -1;
+        const signY = corner.includes("s") ? +1 : -1;
+        const csx = signX * (newVisualW - startVisualW) / 2;
+        const csy = signY * (newVisualH - startVisualH) / 2;
+
         const startPosPx = startPos ? latLngToPx(startPos) : null;
         const nextPos = startPosPx
           ? pxToLatLng({ x: startPosPx.x + csx, y: startPosPx.y + csy })
           : null;
         setScales((prev) => prev.map((s) => {
           if (s.id !== id) return s;
-          return { ...s, wPx: w, hPx: h, ...(nextPos ? { pos: nextPos } : {}) };
+          return { ...s, wPx: newW, hPx: newH, ...(nextPos ? { pos: nextPos } : {}) };
         }));
         return;
       }
@@ -7572,7 +7574,7 @@ useEffect(() => {
   // Advanced handler below covers all kinds; this is kept only as a safety fallback
 }, [uiDrag]);
 
-  /* ================= North Arrow resize: smooth window mousemove ================= */
+  /* ================= North Arrow resize: proportional, corner-anchored ================= */
 useEffect(() => {
   if (!uiDrag || uiDrag.type !== "resizeNorthArrow") return;
 
@@ -7581,38 +7583,36 @@ useEffect(() => {
     if (!curPointerPx) return;
 
     const { arrowId, corner, startSize, startPointerPx, startPos } = uiDrag;
-    const zRef = startSize?.zRef ?? ELEMENT_BASE_ZOOM;
+    const { wPx: startW, hPx: startH, startVisualW, startVisualH } = startSize;
+
+    // Frozen kPlan from drag-start so zoom changes mid-drag don't distort
+    const kPlan = startVisualW / startW;
+
     const dx = curPointerPx.x - startPointerPx.x;
     const dy = curPointerPx.y - startPointerPx.y;
-    const baseDx = unscalePx(dx, zRef);
-    const baseDy = unscalePx(dy, zRef);
 
-    let w = startSize.wPx;
-    let h = startSize.hPx;
+    // Direction from anchor corner to dragged corner (normalized, in visual px)
+    const diagLen = Math.sqrt(startVisualW ** 2 + startVisualH ** 2);
+    const dirX = (corner.includes("e") ? startVisualW : -startVisualW) / diagLen;
+    const dirY = (corner.includes("s") ? startVisualH : -startVisualH) / diagLen;
 
-    if      (corner === "se") { w = startSize.wPx + baseDx; h = startSize.hPx + baseDy; }
-    else if (corner === "sw") { w = startSize.wPx - baseDx; h = startSize.hPx + baseDy; }
-    else if (corner === "ne") { w = startSize.wPx + baseDx; h = startSize.hPx - baseDy; }
-    else if (corner === "nw") { w = startSize.wPx - baseDx; h = startSize.hPx - baseDy; }
-    else if (corner === "e")  { w = startSize.wPx + baseDx; }
-    else if (corner === "w")  { w = startSize.wPx - baseDx; }
-    else if (corner === "s")  { h = startSize.hPx + baseDy; }
-    else if (corner === "n")  { h = startSize.hPx - baseDy; }
+    // Project pointer delta onto diagonal direction → scale factor
+    const proj = dx * dirX + dy * dirY;
+    const sf = Math.max(0.05, (diagLen + proj) / diagLen);
 
-    // Minimum size only — no maximum cap
-    w = Math.max(20, w);
-    h = Math.max(20, h);
+    // Clamp to sensible visual limits (20px – 600px)
+    const newVisualW = Math.max(20, Math.min(600, startVisualW * sf));
+    const newVisualH = Math.max(20, Math.min(600, startVisualH * sf));
 
-    // Edge-anchored: shift center so opposite edge stays fixed
-    let csx = 0, csy = 0;
-    if      (corner === "se") { csx =  dx / 2; csy =  dy / 2; }
-    else if (corner === "sw") { csx = -dx / 2; csy =  dy / 2; }
-    else if (corner === "ne") { csx =  dx / 2; csy = -dy / 2; }
-    else if (corner === "nw") { csx = -dx / 2; csy = -dy / 2; }
-    else if (corner === "e")  { csx =  dx / 2; }
-    else if (corner === "w")  { csx = -dx / 2; }
-    else if (corner === "s")  { csy =  dy / 2; }
-    else if (corner === "n")  { csy = -dy / 2; }
+    // Convert back to base dimensions
+    const newW = newVisualW / kPlan;
+    const newH = newVisualH / kPlan;
+
+    // Center shifts by half the actual visual size change, with correct sign per corner
+    const signX = corner.includes("e") ? +1 : -1;
+    const signY = corner.includes("s") ? +1 : -1;
+    const csx = signX * (newVisualW - startVisualW) / 2;
+    const csy = signY * (newVisualH - startVisualH) / 2;
 
     const startPosPx = startPos ? latLngToPx(startPos) : null;
     const nextPos = startPosPx
@@ -7620,15 +7620,22 @@ useEffect(() => {
       : null;
 
     setNorthArrows((prev) =>
-      prev.map((na) => {
-        if (na.id !== arrowId) return na;
-        return { ...na, wPx: w, hPx: h, ...(nextPos ? { pos: nextPos } : {}) };
-      })
+      prev.map((na) =>
+        na.id !== arrowId ? na : { ...na, wPx: newW, hPx: newH, ...(nextPos ? { pos: nextPos } : {}) }
+      )
     );
   }
 
+  function onUp() { setUiDrag(null); lockMapInteractions(false); }
+
   window.addEventListener("mousemove", onMove);
-  return () => window.removeEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+  window.addEventListener("pointerup", onUp);
+  return () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+    window.removeEventListener("pointerup", onUp);
+  };
 }, [uiDrag]);
 
 /* ================= Insert resize/rotate: smooth window mousemove ================= */
@@ -8002,13 +8009,14 @@ function makeInsertObject(kind, pos) {
 const beginResizeNorthArrow = (arrowId, corner, clientPt, startSize) => {
   const startPointerPx = clientToDivPx(clientPt.x, clientPt.y);
   if (!startPointerPx) return;
+  lockMapInteractions(true);
   setUiDrag({
     type: "resizeNorthArrow",
     arrowId,
     corner,
     startSize,
     startPointerPx,
-    startPos: startSize?.pos ?? null,  // passed from call site (na.pos)
+    startPos: startSize?.pos ?? null,
   });
 };
 const beginResizeScale = (id, corner, clientPt, startSize) => {
@@ -11596,12 +11604,15 @@ height: pendingPictureTool.hPx * elementScale,
             <BoxSelectionOverlay
               w={scalePxPlanRounded(na.wPx, na.zRef)}
               h={scalePxPlanRounded(na.hPx, na.zRef)}
+              cornersOnly
               onBeginResize={(corner, clientPt) =>
                 beginResizeNorthArrow(na.id, corner, clientPt, {
                   wPx: na.wPx,
                   hPx: na.hPx,
                   zRef: na.zRef ?? ELEMENT_BASE_ZOOM,
-                  pos: na.pos,  // for edge-anchored resize center shift
+                  pos: na.pos,
+                  startVisualW: scalePxPlanRounded(na.wPx, na.zRef),
+                  startVisualH: scalePxPlanRounded(na.hPx, na.zRef),
                 })
               }
             />
@@ -11720,8 +11731,16 @@ height: pendingPictureTool.hPx * elementScale,
   <BoxSelectionOverlay
     w={scaleW}
     h={scaleH}
+    cornersOnly
     onBeginResize={(corner, clientPt) =>
-      beginResizeScale(scale.id, corner, clientPt, { wPx: scale.wPx, hPx: scale.hPx, zRef: scale.zRef ?? ELEMENT_BASE_ZOOM, pos: scale.pos })
+      beginResizeScale(scale.id, corner, clientPt, {
+        wPx: scale.wPx,
+        hPx: scale.hPx,
+        zRef: scale.zRef ?? ELEMENT_BASE_ZOOM,
+        pos: scale.pos,
+        startVisualW: scaleW,
+        startVisualH: scaleH,
+      })
     }
     onBeginRotate={null}
     rotateGapPx={22}
@@ -13304,7 +13323,7 @@ function PageFrameBox({ w, h, onBeginResize }) {
 /** =========================
  * Generic Box selection overlay (Legend/Manifest/Title)
  * ========================= */
-function BoxSelectionOverlay({ w, h, onBeginResize, onBeginRotate, rotateGapPx = 22 }) {
+function BoxSelectionOverlay({ w, h, onBeginResize, onBeginRotate, rotateGapPx = 22, cornersOnly = false }) {
   const HANDLE = 12;
   const OFF = -6;
   const borderColor = "#7C3AED";
@@ -13323,7 +13342,7 @@ function BoxSelectionOverlay({ w, h, onBeginResize, onBeginRotate, rotateGapPx =
     { key: "s", x: w / 2 - 10, y: h - OFF - HANDLE, cursor: "ns-resize", kind: "edge" },
     { key: "w", x: OFF, y: h / 2 - 10, cursor: "ew-resize", kind: "edge" },
     { key: "e", x: w - OFF - HANDLE, y: h / 2 - 10, cursor: "ew-resize", kind: "edge" },
-  ];
+  ].filter((hnd) => !cornersOnly || hnd.kind === "corner");
 
   return (
     <div className="no-print" style={{ position: "absolute", left: 0, top: 0, width: w, height: h, pointerEvents: "none", zIndex: 50 }}>
