@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GoogleMap, Marker, useLoadScript } from "@react-google-maps/api";
 
-export default function GoogleMapPicker({ onConfirm }) {
+export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a" }) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   const libraries = useMemo(() => ["places", "geometry"], []);
   const { isLoaded, loadError } = useLoadScript({
@@ -11,6 +11,7 @@ export default function GoogleMapPicker({ onConfirm }) {
   });
 
   const [map, setMap] = useState(null);
+  const mapRef = useRef(null);
   const [marker, setMarker] = useState(null);
   const [label, setLabel] = useState("");
   const [inputValue, setInputValue] = useState("");
@@ -52,8 +53,9 @@ export default function GoogleMapPicker({ onConfirm }) {
       const place = suggestion.placePrediction.toPlace();
       await place.fetchFields({ fields: ["displayName", "formattedAddress", "location"] });
 
-      const lat = place.location.lat();
-      const lng = place.location.lng();
+      const loc = place.location;
+      const lat = typeof loc.lat === "function" ? loc.lat() : loc.lat;
+      const lng = typeof loc.lng === "function" ? loc.lng() : loc.lng;
       setMarker({ lat, lng });
       const addr = place.formattedAddress || place.displayName?.text || "";
       setLabel(addr);
@@ -61,14 +63,15 @@ export default function GoogleMapPicker({ onConfirm }) {
       setSuggestions([]);
       sessionTokenRef.current = null;
 
-      if (map) {
-        map.panTo({ lat, lng });
-        map.setZoom(16);
+      const m = mapRef.current;
+      if (m) {
+        m.panTo({ lat, lng });
+        m.setZoom(16);
       }
     } catch (err) {
       console.error("Place details error:", err);
     }
-  }, [map]);
+  }, []);
 
   const onMapClick = useCallback((e) => {
     const lat = e.latLng.lat();
@@ -158,7 +161,7 @@ export default function GoogleMapPicker({ onConfirm }) {
           mapContainerStyle={{ width: "100%", height: "100%" }}
           center={marker ? marker : defaultCenter}
           zoom={marker ? 16 : 10}
-          onLoad={setMap}
+          onLoad={(m) => { mapRef.current = m; setMap(m); }}
           onClick={onMapClick}
           options={{
             streetViewControl: false,
@@ -198,7 +201,7 @@ export default function GoogleMapPicker({ onConfirm }) {
             padding: "10px 14px",
             borderRadius: 12,
             border: "1px solid #e5e7eb",
-            background: marker ? "#0f172a" : "#94a3b8",
+            background: marker ? confirmColor : "#94a3b8",
             color: "#fff",
             fontWeight: 800,
             cursor: marker ? "pointer" : "not-allowed",
@@ -206,7 +209,7 @@ export default function GoogleMapPicker({ onConfirm }) {
             minWidth: 160,
           }}
         >
-          Confirm Location
+          {confirmLabel}
         </button>
       </div>
     </div>
