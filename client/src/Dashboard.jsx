@@ -803,6 +803,24 @@ export default function Dashboard() {
             if (aiStep === 1) return (
               <div>
                 <StepBar />
+
+                {/* Work-in-progress notice */}
+                <div style={{
+                  display: "flex", alignItems: "flex-start", gap: 10,
+                  background: "#fffbeb", border: "1px solid #fcd34d",
+                  borderRadius: 10, padding: "12px 16px", marginBottom: 20,
+                }}>
+                  <span style={{ fontSize: 18, flexShrink: 0, marginTop: 1 }}>🚧</span>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#92400e", marginBottom: 2 }}>
+                      AI TMP Tool — Work in Progress
+                    </div>
+                    <div style={{ fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>
+                      We are actively improving this tool. Sign placements, spacing, and layout accuracy are still being refined. Please review all generated signs before submitting your TMP.
+                    </div>
+                  </div>
+                </div>
+
                 <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
                   <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
                   Mark Your Work Area
