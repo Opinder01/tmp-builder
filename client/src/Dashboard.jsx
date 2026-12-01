@@ -20,7 +20,9 @@ import {
   Building2,
   Phone,
   Mail,
+  Download,
 } from "lucide-react";
+import { useInstallPrompt } from "./useInstallPrompt";
 
 /* ─── design tokens ─────────────────────────────────────────── */
 const C = {
@@ -210,6 +212,17 @@ export default function Dashboard() {
   const nav = useNavigate();
   const loc = useLocation();
   const user = getLoggedInUser();
+
+  const { canInstall, isInstalled, isSafariMac, install } = useInstallPrompt();
+  const showInstall = !isInstalled && (canInstall || isSafariMac);
+
+  function handleInstallClick() {
+    if (canInstall) {
+      install();
+    } else if (isSafariMac) {
+      alert("To install TMP Builder on macOS:\n\n1. Open this site in Safari\n2. Click the Share button (rectangle with arrow) in the toolbar\n3. Select 'Add to Dock'\n\nTMP Builder will appear in your Dock and open in its own window.");
+    }
+  }
 
   const [active, setActive] = useState("home");
   const [query, setQuery]   = useState("");
@@ -504,6 +517,23 @@ export default function Dashboard() {
           </nav>
 
           <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 12, marginTop: 8 }}>
+            {showInstall && (
+              <button
+                onClick={handleInstallClick}
+                style={{
+                  width: "100%", textAlign: "left", border: "none",
+                  display: "flex", alignItems: "center", gap: 10,
+                  padding: "9px 10px", borderRadius: 6, marginBottom: 2,
+                  background: "transparent", color: C.muted,
+                  fontWeight: 500, fontSize: 14, cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              >
+                <Download size={16} /> Install App
+              </button>
+            )}
             <a
               href="mailto:support@tmpbuilder.ca"
               style={{

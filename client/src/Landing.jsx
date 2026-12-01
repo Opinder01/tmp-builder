@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState, useMemo } from "react";
-import { Zap, MapPin, TriangleAlert, Ruler, FileText, Map } from "lucide-react";
+import { Zap, MapPin, TriangleAlert, Ruler, FileText, Map, Download } from "lucide-react";
+import { useInstallPrompt } from "./useInstallPrompt";
 import "./Landing.css";
 
 function scrollTo(id) {
@@ -135,6 +136,18 @@ function validateContact(f) {
 
 export default function Landing() {
   const nav = useNavigate();
+  const { canInstall, isInstalled, isSafariMac, install } = useInstallPrompt();
+
+  // Show the install option if: native prompt ready, OR Safari/Mac manual flow
+  const showInstall = !isInstalled && (canInstall || isSafariMac);
+
+  function handleInstallClick() {
+    if (canInstall) {
+      install();
+    } else if (isSafariMac) {
+      alert("To install TMP Builder on macOS:\n\n1. Open this site in Safari\n2. Click the Share button (rectangle with arrow) in the toolbar\n3. Select 'Add to Dock'\n\nTMP Builder will appear in your Dock and open in its own window.");
+    }
+  }
 
   // ── Scroll progress bar (direct DOM — no re-render on scroll) ────────────
   const barRef = useRef(null);
@@ -209,6 +222,11 @@ export default function Landing() {
               <button className="lp-nav-link" onClick={() => scrollTo("features")}>Features</button>
               <button className="lp-nav-link" onClick={() => nav("/we-make-your-tmp")}>We Make Your TMP</button>
               <button className="lp-nav-link" onClick={() => scrollTo("contact")}>Contact</button>
+              {showInstall && (
+                <button className="lp-nav-link lp-nav-install" onClick={handleInstallClick}>
+                  <Download size={14} strokeWidth={2.2} /> Install App
+                </button>
+              )}
               <button className="lp-btn-ghost" onClick={() => nav("/login")}>Login</button>
               <button className="lp-btn-primary" onClick={() => nav("/signup")}>Start Free Trial</button>
             </div>
@@ -229,7 +247,7 @@ export default function Landing() {
               </h1>
               <p className="lp-hero-sub">
                 BC-based TMP software built for Canadian traffic control companies.
-                Place signs, cones, work areas, and export clean PDFs, all in your browser.
+                Place signs, cones, work areas, and export clean PDFs — in your browser or as an installed desktop app.
               </p>
               <div className="lp-hero-btns">
                 <button className="lp-btn-cta lp-btn-lg" onClick={() => nav("/signup")}>
@@ -239,6 +257,17 @@ export default function Landing() {
                   Login
                 </button>
               </div>
+              {showInstall && (
+                <div style={{ marginTop: 14 }}>
+                  <button className="lp-btn-install-hero" onClick={handleInstallClick}>
+                    <Download size={15} strokeWidth={2} />
+                    Install TMP Builder for desktop
+                  </button>
+                  <div style={{ fontSize: 11, color: "#64748b", marginTop: 6 }}>
+                    Windows &amp; macOS · Internet connection required
+                  </div>
+                </div>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 16 }}>
                 <div style={{ flex: 1, height: 1, background: "rgba(148,163,184,0.2)" }} />
                 <span style={{ fontSize: 11, color: "#64748b", letterSpacing: "0.5px", textTransform: "uppercase", whiteSpace: "nowrap" }}>or get it done for you</span>
@@ -281,7 +310,7 @@ export default function Landing() {
           <div className="lp-proof-inner">
             <span className="lp-proof-label">Built for BC traffic control professionals</span>
             <div className="lp-proof-stats">
-              <div className="lp-proof-stat"><span className="lp-proof-num">100%</span><span className="lp-proof-text">Browser-based, no install</span></div>
+              <div className="lp-proof-stat"><span className="lp-proof-num">Web + Desktop</span><span className="lp-proof-text">Install or use online</span></div>
               <div className="lp-proof-divider" />
               <div className="lp-proof-stat"><span className="lp-proof-num">TMM MOTI 2020</span><span className="lp-proof-text">Sign catalog included</span></div>
               <div className="lp-proof-divider" />
@@ -447,7 +476,7 @@ export default function Landing() {
                 },
                 {
                   q: "Do I need to install anything?",
-                  a: "No. TMP Builder runs entirely in your browser. No downloads, no plugins, no IT setup required. Just log in and start building.",
+                  a: "No installation is required — TMP Builder runs entirely in your browser with no plugins or IT setup. You can also install it as a desktop app on Windows and macOS for a dedicated window experience. Click \"Install App\" in the navigation bar to get started.",
                 },
                 {
                   q: "What sign catalog is included?",
@@ -582,6 +611,9 @@ export default function Landing() {
             <div className="lp-footer-links">
               <button className="lp-footer-link" onClick={() => nav("/login")}>Login</button>
               <button className="lp-footer-link" onClick={() => nav("/signup")}>Sign Up</button>
+              {showInstall && (
+                <button className="lp-footer-link" onClick={handleInstallClick}>Install App</button>
+              )}
               <button className="lp-footer-link" onClick={() => nav("/privacy")}>Privacy Policy</button>
               <button className="lp-footer-link" onClick={() => nav("/terms")}>Terms of Service</button>
             </div>
