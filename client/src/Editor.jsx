@@ -7040,26 +7040,25 @@ useEffect(() => {
       else if (corner === "s")  { vh += dy; }
       else if (corner === "n")  { vh -= dy; }
 
-      const scaleRaw = Math.max(vw / startVisualW, vh / startVisualH, 1e-6);
+      // Diagonal projection → proportional scale factor (fixes Math.max shrink-block bug)
+      const diagLen = Math.sqrt(startVisualW ** 2 + startVisualH ** 2);
+      const dirX = (corner.includes("e") ? startVisualW : -startVisualW) / diagLen;
+      const dirY = (corner.includes("s") ? startVisualH : -startVisualH) / diagLen;
+      const proj = dx * dirX + dy * dirY;
+      const sf = Math.max(0.05, (diagLen + proj) / diagLen);
       const minPlanW = 60;
       const minVisualW = scalePxPlan(minPlanW, zRef);
-      let visualW = Math.max(minVisualW, startVisualW * scaleRaw);
+      let visualW = Math.max(minVisualW, Math.min(2400, startVisualW * sf));
       let visualH = visualW * aspect;
 
       const w = visualW / kPlan;
 
-      // Edge-anchored centre shift — same formula as resizeInsert
+      // Corner-anchored centre shift: half the actual visual size change
       const shiftDx = (visualW - startVisualW) / 2;
       const shiftDy = (visualH - startVisualH) / 2;
-      let shiftLocal = { x: 0, y: 0 };
-      if      (corner === "se") shiftLocal = { x:  shiftDx, y:  shiftDy };
-      else if (corner === "sw") shiftLocal = { x: -shiftDx, y:  shiftDy };
-      else if (corner === "ne") shiftLocal = { x:  shiftDx, y: -shiftDy };
-      else if (corner === "nw") shiftLocal = { x: -shiftDx, y: -shiftDy };
-      else if (corner === "e")  shiftLocal = { x:  shiftDx, y: 0 };
-      else if (corner === "w")  shiftLocal = { x: -shiftDx, y: 0 };
-      else if (corner === "s")  shiftLocal = { x: 0, y:  shiftDy };
-      else if (corner === "n")  shiftLocal = { x: 0, y: -shiftDy };
+      const signX = corner.includes("e") ? +1 : -1;
+      const signY = corner.includes("s") ? +1 : -1;
+      const shiftLocal = { x: signX * shiftDx, y: signY * shiftDy };
 
       const shiftWorld = rotatePt(shiftLocal, { x: 0, y: 0 }, 0);
       const nextCenterPx = { x: centerPx.x + shiftWorld.x, y: centerPx.y + shiftWorld.y };
@@ -7147,10 +7146,18 @@ useEffect(() => {
       }
     }
 
+    function onUp() { setUiDrag(null); }
+
     window.addEventListener("mousemove", onMove);
-    return () => window.removeEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointerup", onUp);
+    };
   }, [uiDrag]);
-  
+
 /* ================= TABLE: resize / rotate (outer box) ================= */
 useEffect(() => {
   if (!uiDrag) return;
@@ -7292,25 +7299,24 @@ useEffect(() => {
       else if (corner === "s")  { vh += dy; }
       else if (corner === "n")  { vh -= dy; }
 
-      const scaleRaw = Math.max(vw / startVisualW, vh / startVisualH, 1e-6);
+      // Diagonal projection → proportional scale factor (fixes Math.max shrink-block bug)
+      const diagLen = Math.sqrt(startVisualW ** 2 + startVisualH ** 2);
+      const dirX = (corner.includes("e") ? startVisualW : -startVisualW) / diagLen;
+      const dirY = (corner.includes("s") ? startVisualH : -startVisualH) / diagLen;
+      const proj = dx * dirX + dy * dirY;
+      const sf = Math.max(0.05, (diagLen + proj) / diagLen);
       const minVisualW = scalePxPlan(60, zRef);
-      let visualW = Math.max(minVisualW, startVisualW * scaleRaw);
+      let visualW = Math.max(minVisualW, Math.min(2400, startVisualW * sf));
       let visualH = visualW * aspect;
 
       const w = visualW / kPlan;
 
-      // Edge-anchored centre shift
+      // Corner-anchored centre shift: half the actual visual size change
       const shiftDx = (visualW - startVisualW) / 2;
       const shiftDy = (visualH - startVisualH) / 2;
-      let shiftLocal = { x: 0, y: 0 };
-      if      (corner === "se") shiftLocal = { x:  shiftDx, y:  shiftDy };
-      else if (corner === "sw") shiftLocal = { x: -shiftDx, y:  shiftDy };
-      else if (corner === "ne") shiftLocal = { x:  shiftDx, y: -shiftDy };
-      else if (corner === "nw") shiftLocal = { x: -shiftDx, y: -shiftDy };
-      else if (corner === "e")  shiftLocal = { x:  shiftDx, y: 0 };
-      else if (corner === "w")  shiftLocal = { x: -shiftDx, y: 0 };
-      else if (corner === "s")  shiftLocal = { x: 0, y:  shiftDy };
-      else if (corner === "n")  shiftLocal = { x: 0, y: -shiftDy };
+      const signX = corner.includes("e") ? +1 : -1;
+      const signY = corner.includes("s") ? +1 : -1;
+      const shiftLocal = { x: signX * shiftDx, y: signY * shiftDy };
 
       const shiftWorld = rotatePt(shiftLocal, { x: 0, y: 0 }, 0);
       const nextCenterPx = { x: centerPx.x + shiftWorld.x, y: centerPx.y + shiftWorld.y };
@@ -10911,6 +10917,7 @@ onUnmount={(polygon) => {
                         <BoxSelectionOverlay
                           w={_legCssW}
                           h={_legCssH}
+                          cornersOnly
                           onBeginResize={(corner, clientPt) =>
                             beginResizeLegend(lb.id, corner, clientPt, {
                               wPx: _wPxLeg,
@@ -10973,6 +10980,7 @@ onUnmount={(polygon) => {
                         <BoxSelectionOverlay
                           w={_mbCssW}
                           h={_mbCssH}
+                          cornersOnly
                           onBeginResize={(corner, clientPt) =>
                             beginResizeManifest(mb.id, corner, clientPt, {
                               wPx: _wPxMb,
