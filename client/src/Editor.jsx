@@ -2483,6 +2483,8 @@ useEffect(() => {
 const [insertObjects, setInsertObjects] = useState([]);
 const [editingInsertId, setEditingInsertId] = useState(null);
 const [editingCell, setEditingCell] = useState(null);
+const editingOriginalTextRef = React.useRef(null); // captures text before edit for Escape-cancel
+const INSERT_PLACEHOLDER = "Double click to edit";
 
 const [selectedInsertId, setSelectedInsertId] = useState(null);
 const [lineDraft, setLineDraft] = useState(null);
@@ -3819,6 +3821,17 @@ async function exportSelectionToPdf(boundsOverride = null, rectOverride = null) 
       ctx.fillStyle   = obj.fill  || "rgba(0,0,0,0)";
       ctx.fillRect(0, 0, w, h);
       ctx.strokeRect(0, 0, w, h);
+      const rectText = obj.text || "";
+      if (rectText) {
+        const rectFontSize = Math.max(6, (obj.fontSize || 18) * w / 220);
+        const rectPad = Math.max(2, 8 * w / 220);
+        ctx.font = `${rectFontSize}px ${obj.fontFamily || "Arial"}`;
+        ctx.fillStyle = obj.color || "#111111";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        wrapCanvasTextNL(ctx, rectText, w - rectPad * 2, rectFontSize + 3, rectPad, (h - rectFontSize) / 2, h - rectPad);
+        ctx.textAlign = "left"; // reset
+      }
     } else if (obj.kind === "textbox") {
       // Text Box: editor uses contentScalePlan(wPx, zRef, 260) → font/pad/border scale = w/260
       const tbFontSize = Math.max(6, (obj.fontSize || 18) * w / 260);
@@ -11071,14 +11084,14 @@ onUnmount={(polygon) => {
           if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
-          toolElementSelectionGuardRef.current = true;
           if (!exportMode) setSelectedInsertId(obj.id);
+          // Don't start move drag while text editing is active on this object
+          if (editingInsertId === obj.id) return;
           beginMoveInsert(obj.id, obj.pos || obj.position, { x: e.clientX, y: e.clientY });
         }}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          toolElementSelectionGuardRef.current = true;
           if (!exportMode) {
             setSelectedInsertId(obj.id);
             openSelectionMenu(e.clientX, e.clientY, "insert", obj.id, obj.kind ?? "insert");
@@ -11317,8 +11330,80 @@ onUnmount={(polygon) => {
               background: obj.fill,
               border: `${Math.max(1, (obj.strokeWidth || 2) * s)}px solid ${obj.stroke}`,
               boxSizing: "border-box",
+              position: "relative",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
             }}
-          />
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (exportMode) return;
+              pushHistory();
+              editingOriginalTextRef.current = obj.text || "";
+              setEditingInsertId(obj.id);
+            }}
+          >
+            {editingInsertId === obj.id ? (
+              <textarea
+                ref={(el) => {
+                  if (!el || el._caretSet) return;
+                  el._caretSet = true;
+                  el.focus();
+                  const len = el.value.length;
+                  el.setSelectionRange(len, len);
+                }}
+                value={obj.text || ""}
+                onMouseDown={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: val } : it));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: editingOriginalTextRef.current ?? it.text } : it));
+                    setEditingInsertId(null);
+                    return;
+                  }
+                }}
+                onBlur={() => setEditingInsertId(null)}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  border: "none",
+                  outline: "none",
+                  resize: "none",
+                  padding: 8 * s,
+                  fontSize: Math.max(8, (obj.fontSize || 18) * s),
+                  fontFamily: obj.fontFamily || "Arial",
+                  lineHeight: 1.3,
+                  background: "transparent",
+                  color: obj.color || "#111111",
+                  boxSizing: "border-box",
+                  textAlign: "center",
+                }}
+              />
+            ) : obj.text ? (
+              <div
+                style={{
+                  padding: 8 * s,
+                  fontSize: Math.max(8, (obj.fontSize || 18) * s),
+                  fontFamily: obj.fontFamily || "Arial",
+                  lineHeight: 1.3,
+                  color: obj.color || "#111111",
+                  textAlign: "center",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                  pointerEvents: "none",
+                }}
+              >
+                {obj.text}
+              </div>
+            ) : null}
+          </div>
         )}
 
         {/* ---------- TEXTBOX ---------- */}
@@ -11342,21 +11427,39 @@ onUnmount={(polygon) => {
             onDoubleClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (!exportMode) setEditingInsertId(obj.id);
+              if (exportMode) return;
+              pushHistory();
+              const isPlaceholder = obj.text === INSERT_PLACEHOLDER;
+              if (isPlaceholder) {
+                setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: "" } : it));
+                editingOriginalTextRef.current = "";
+              } else {
+                editingOriginalTextRef.current = obj.text || "";
+              }
+              setEditingInsertId(obj.id);
             }}
           >
             {editingInsertId === obj.id ? (
               <textarea
-                autoFocus
+                ref={(el) => {
+                  if (!el || el._caretSet) return;
+                  el._caretSet = true;
+                  el.focus();
+                  const len = el.value.length;
+                  el.setSelectionRange(len, len);
+                }}
                 value={obj.text || ""}
+                onMouseDown={(e) => e.stopPropagation()}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setInsertObjects((prev) =>
-                    prev.map((it) => (it.id === obj.id ? { ...it, text: val } : it))
-                  );
+                  setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: val } : it));
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingInsertId(null);
+                  if (e.key === "Escape") {
+                    setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: editingOriginalTextRef.current ?? it.text } : it));
+                    setEditingInsertId(null);
+                    return;
+                  }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     setEditingInsertId(null);
@@ -11373,7 +11476,7 @@ onUnmount={(polygon) => {
                   resize: "none",
                   padding: 10 * s,
                   fontSize: Math.max(8, (obj.fontSize || 18) * s),
-                  fontFamily: "Arial, sans-serif",
+                  fontFamily: obj.fontFamily || "Arial",
                   lineHeight: 1.2,
                   background: "rgba(255,255,255,0.97)",
                   color: obj.color || "#111111",
@@ -11404,21 +11507,39 @@ onUnmount={(polygon) => {
             onDoubleClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (!exportMode) setEditingInsertId(obj.id);
+              if (exportMode) return;
+              pushHistory();
+              const isPlaceholder = obj.text === INSERT_PLACEHOLDER;
+              if (isPlaceholder) {
+                setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: "" } : it));
+                editingOriginalTextRef.current = "";
+              } else {
+                editingOriginalTextRef.current = obj.text || "";
+              }
+              setEditingInsertId(obj.id);
             }}
           >
             {editingInsertId === obj.id ? (
               <input
-                autoFocus
+                ref={(el) => {
+                  if (!el || el._caretSet) return;
+                  el._caretSet = true;
+                  el.focus();
+                  const len = el.value.length;
+                  el.setSelectionRange(len, len);
+                }}
                 value={obj.text || ""}
+                onMouseDown={(e) => e.stopPropagation()}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setInsertObjects((prev) =>
-                    prev.map((it) => (it.id === obj.id ? { ...it, text: val } : it))
-                  );
+                  setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: val } : it));
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingInsertId(null);
+                  if (e.key === "Escape") {
+                    setInsertObjects((prev) => prev.map((it) => it.id === obj.id ? { ...it, text: editingOriginalTextRef.current ?? it.text } : it));
+                    setEditingInsertId(null);
+                    return;
+                  }
                   if (e.key === "Enter") setEditingInsertId(null);
                 }}
                 onBlur={() => setEditingInsertId(null)}
@@ -11428,7 +11549,7 @@ onUnmount={(polygon) => {
                   border: `${Math.max(1, s)}px dashed rgba(0,0,0,0.25)`,
                   outline: "none",
                   fontSize: Math.max(8, (obj.fontSize || 22) * s),
-                  fontFamily: "Arial, sans-serif",
+                  fontFamily: obj.fontFamily || "Arial",
                   background: "rgba(255,255,255,0.85)",
                   color: obj.color || "#111111",
                   boxSizing: "border-box",
