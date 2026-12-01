@@ -1376,7 +1376,7 @@ const AI_STEPS = [
   "Placing signs on the map…",
 ];
 
-function AiBanner({ aiSetup, aiGenerating, aiGenError, onGenerate, onDismiss }) {
+function AiBanner({ aiSetup, aiGenerating, aiGenError, onGenerate, onDismiss, aiAnswers, setAiAnswers }) {
   const [stepIdx, setStepIdx] = React.useState(0);
   const [dotCount, setDotCount] = React.useState(1);
 
@@ -1387,55 +1387,97 @@ function AiBanner({ aiSetup, aiGenerating, aiGenError, onGenerate, onDismiss }) 
     return () => { clearInterval(stepTimer); clearInterval(dotTimer); };
   }, [aiGenerating]);
 
+  const questionsComplete = aiAnswers.flaggers !== null && aiAnswers.duration !== null;
+
+  function ChoiceBtn({ value, selected, onClick, children }) {
+    return (
+      <button onClick={onClick} style={{
+        background: selected ? "#fff" : "rgba(255,255,255,0.15)",
+        color: selected ? "#7c3aed" : "#fff",
+        border: selected ? "2px solid #fff" : "2px solid rgba(255,255,255,0.3)",
+        borderRadius: 8, padding: "6px 14px", fontSize: 12, fontWeight: selected ? 700 : 500,
+        cursor: "pointer", transition: "all 0.15s",
+      }}>{children}</button>
+    );
+  }
+
+  if (aiGenerating) return (
+    <div className="no-print" style={{ background: "linear-gradient(90deg,#7c3aed 0%,#5b21b6 100%)", color: "#fff", flexShrink: 0, fontFamily: "Inter,sans-serif", padding: "12px 18px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+        <div style={{ width: 20, height: 20, border: "2.5px solid rgba(255,255,255,0.4)", borderTopColor: "#fff", borderRadius: "50%", animation: "ai-spin 0.8s linear infinite", flexShrink: 0 }} />
+        <span style={{ fontSize: 13, fontWeight: 700 }}>AI is generating your TMP{".".repeat(dotCount)}</span>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {AI_STEPS.map((s, i) => (
+          <div key={i} style={{
+            fontSize: 11, padding: "3px 10px", borderRadius: 20,
+            background: i < stepIdx ? "rgba(255,255,255,0.3)" : i === stepIdx ? "#fff" : "rgba(255,255,255,0.1)",
+            color: i === stepIdx ? "#7c3aed" : i < stepIdx ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.4)",
+            fontWeight: i === stepIdx ? 700 : 400, transition: "all 0.4s", whiteSpace: "nowrap",
+          }}>{i < stepIdx ? "✓ " : ""}{s}</div>
+        ))}
+      </div>
+      <div style={{ height: 3, background: "rgba(255,255,255,0.15)", borderRadius: 2, overflow: "hidden" }}>
+        <div style={{ height: "100%", width: `${((stepIdx + 1) / AI_STEPS.length) * 100}%`, background: "#fff", borderRadius: 2, transition: "width 1.8s ease" }} />
+      </div>
+      <style>{`@keyframes ai-spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+
   return (
-    <div className="no-print" style={{
-      background: "linear-gradient(90deg,#7c3aed 0%,#5b21b6 100%)",
-      color: "#fff", flexShrink: 0, fontFamily: "Inter,sans-serif",
-    }}>
-      {aiGenerating ? (
-        <div style={{ padding: "12px 18px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 20, height: 20, border: "2.5px solid rgba(255,255,255,0.4)", borderTopColor: "#fff", borderRadius: "50%", animation: "ai-spin 0.8s linear infinite", flexShrink: 0 }} />
-            <span style={{ fontSize: 13, fontWeight: 700 }}>AI is generating your TMP{".".repeat(dotCount)}</span>
-          </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-            {AI_STEPS.map((s, i) => (
-              <div key={i} style={{
-                fontSize: 11, padding: "3px 10px", borderRadius: 20,
-                background: i < stepIdx ? "rgba(255,255,255,0.3)" : i === stepIdx ? "#fff" : "rgba(255,255,255,0.1)",
-                color: i === stepIdx ? "#7c3aed" : i < stepIdx ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.4)",
-                fontWeight: i === stepIdx ? 700 : 400,
-                transition: "all 0.4s",
-                whiteSpace: "nowrap",
-              }}>{i < stepIdx ? "✓ " : ""}{s}</div>
-            ))}
-          </div>
-          <div style={{ height: 3, background: "rgba(255,255,255,0.15)", borderRadius: 2, overflow: "hidden" }}>
-            <div style={{ height: "100%", width: `${((stepIdx + 1) / AI_STEPS.length) * 100}%`, background: "#fff", borderRadius: 2, transition: "width 1.8s ease" }} />
+    <div className="no-print" style={{ background: "linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%)", color: "#fff", flexShrink: 0, fontFamily: "Inter,sans-serif" }}>
+      {/* Header row */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px 6px", borderBottom: "1px solid rgba(255,255,255,0.15)" }}>
+        <span style={{ fontSize: 18 }}>✨</span>
+        <div style={{ flex: 1, fontSize: 13, fontWeight: 700 }}>
+          AI Setup — {aiSetup.details?.speedLimit} km/h · {aiSetup.details?.workType} · {aiSetup.details?.lanesAffected} lane
+        </div>
+        <button onClick={onDismiss} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.7)", cursor: "pointer", fontSize: 16, padding: "2px 6px" }} title="Dismiss">✕</button>
+      </div>
+
+      {/* Questions row */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 24, padding: "10px 16px", flexWrap: "wrap" }}>
+
+        {/* Q1: Flaggers */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.85, letterSpacing: "0.03em" }}>FLAGGERS / TCPs REQUIRED?</div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <ChoiceBtn selected={aiAnswers.flaggers === true}  onClick={() => setAiAnswers(a => ({...a, flaggers: true}))}>✅ Yes — with flaggers</ChoiceBtn>
+            <ChoiceBtn selected={aiAnswers.flaggers === false} onClick={() => setAiAnswers(a => ({...a, flaggers: false}))}>❌ No flaggers</ChoiceBtn>
           </div>
         </div>
-      ) : (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px" }}>
-          <span style={{ fontSize: 20 }}>✨</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 700 }}>
-              AI Setup Ready — {aiSetup.details?.speedLimit} km/h {aiSetup.details?.workType} on {aiSetup.details?.lanesAffected} lane
-            </div>
-            <div style={{ fontSize: 11, opacity: 0.85 }}>Confirm the map area looks correct, then click Generate AI Draft to place signs.</div>
+
+        {/* Q2: Duration */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.85, letterSpacing: "0.03em" }}>WORK DURATION?</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <ChoiceBtn selected={aiAnswers.duration === "brief"}  onClick={() => setAiAnswers(a => ({...a, duration: "brief"}))}>⚡ Brief (&lt;15 min)</ChoiceBtn>
+            <ChoiceBtn selected={aiAnswers.duration === "short"}  onClick={() => setAiAnswers(a => ({...a, duration: "short"}))}>🕐 Short (1 day)</ChoiceBtn>
+            <ChoiceBtn selected={aiAnswers.duration === "long"}   onClick={() => setAiAnswers(a => ({...a, duration: "long"}))}>📅 Long (&gt;1 day)</ChoiceBtn>
           </div>
+        </div>
+
+        {/* Generate button + error */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginLeft: "auto", alignItems: "flex-end", justifyContent: "center", alignSelf: "center" }}>
           {aiGenError && (
-            <div style={{ fontSize: 12, background: "rgba(255,80,80,0.25)", border: "1px solid rgba(255,100,100,0.4)", borderRadius: 6, padding: "5px 12px", maxWidth: 280, lineHeight: 1.3 }}>
+            <div style={{ fontSize: 11, background: "rgba(255,80,80,0.3)", border: "1px solid rgba(255,100,100,0.5)", borderRadius: 6, padding: "4px 10px", maxWidth: 260, lineHeight: 1.3 }}>
               ⚠ {aiGenError}
             </div>
           )}
-          <button onClick={onGenerate} style={{
-            background: "#fff", color: "#7c3aed", border: "none", borderRadius: 8,
-            padding: "8px 20px", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
-          }}>✨ Generate AI Draft</button>
-          <button onClick={onDismiss} style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 6, padding: "6px 10px", cursor: "pointer", fontSize: 14 }} title="Dismiss">✕</button>
+          <button
+            onClick={onGenerate}
+            disabled={!questionsComplete}
+            style={{
+              background: questionsComplete ? "#fff" : "rgba(255,255,255,0.3)",
+              color: questionsComplete ? "#7c3aed" : "rgba(255,255,255,0.5)",
+              border: "none", borderRadius: 8, padding: "9px 22px",
+              fontWeight: 700, fontSize: 13, cursor: questionsComplete ? "pointer" : "not-allowed",
+              whiteSpace: "nowrap", boxShadow: questionsComplete ? "0 2px 10px rgba(0,0,0,0.25)" : "none",
+              transition: "all 0.2s",
+            }}
+          >✨ Generate AI Draft</button>
         </div>
-      )}
+      </div>
       <style>{`@keyframes ai-spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
@@ -2514,6 +2556,8 @@ useEffect(() => {
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiGenError, setAiGenError] = useState("");
   const [aiDismissed, setAiDismissed] = useState(false);
+  // Follow-up questions answered by user before generation
+  const [aiAnswers, setAiAnswers] = useState({ flaggers: null, duration: null });
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -2543,15 +2587,17 @@ useEffect(() => {
       if (!item) return null;
       const sideMultiplier = s.side === "left" ? -1 : s.side === "center" ? 0 : 1;
       const pos = offsetLatLng(s.distanceMeters, sideMultiplier * SIDE_OFFSET);
+      const signW = Math.round((item.defaultWidth ?? 64) * 0.55);
+      const signH = Math.round((item.defaultHeight ?? 64) * 0.55);
       return {
         id: `ai_${i}_${Date.now()}`,
         code: item.code,
         src: item.src,
         pos,
-        wPx: item.defaultWidth ?? 64,
-        hPx: item.defaultHeight ?? 64,
-        defWPx: item.defaultWidth ?? 64,
-        defHPx: item.defaultHeight ?? 64,
+        wPx: signW,
+        hPx: signH,
+        defWPx: signW,
+        defHPx: signH,
         rotDeg: bearing % 180,
         zRef: 17,
         stands: [],
@@ -2583,7 +2629,12 @@ useEffect(() => {
       const res = await fetch("/api/ai-assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ action: "generate-tmp", workArea, details, planInfo }),
+        body: JSON.stringify({
+          action: "generate-tmp",
+          workArea,
+          details: { ...details, needsFlaggers: aiAnswers.flaggers, workDuration: aiAnswers.duration },
+          planInfo,
+        }),
       });
       const layout = await res.json();
       if (!res.ok) throw new Error(layout.error || "Generation failed");
@@ -9984,6 +10035,8 @@ const tileIconStyle = {
           aiSetup={aiSetup}
           aiGenerating={aiGenerating}
           aiGenError={aiGenError}
+          aiAnswers={aiAnswers}
+          setAiAnswers={setAiAnswers}
           onGenerate={handleGenerateAiDraft}
           onDismiss={() => { setAiDismissed(true); localStorage.removeItem("tmp_ai_setup"); }}
         />}

@@ -427,16 +427,19 @@ Time of day: ${details.timeOfDay}
 Traffic travel direction: ${details.trafficDirection}bound
 Work area length: 30 metres
 Site notes: ${details.notes || "None"}
+Flaggers / TCPs required: ${details.needsFlaggers === true ? "YES — include C-001-1 TCP Ahead and C-027 STOP/SLOW paddle signs" : details.needsFlaggers === false ? "NO — no flagger signs needed" : "unknown — include if MOTI requires it for this road type and speed"}
+Work duration: ${details.workDuration === "brief" ? "BRIEF (<15 min) — use C-004 not C-018-1A; Layout D" : details.workDuration === "long" ? "LONG (>1 day) — use C-018-1A; barricades at both ends" : "SHORT (single day) — use C-018-1A for long setups or C-004 for simple"}
 
 PRE-CALCULATED VALUES FOR ${spd} km/h:
 Sign spacing A = ${A}m | Buffer B = ${B}m | Merge taper LM = ${LM}m
 
-REQUIRED:
-- Select the correct layout (A, B, C, or D) based on road type and lanes affected
-- Use exact distanceMeters formulas from the layout: sign1 at -(2*A+LM+B), sign2 at -(A+LM+B), etc.
-- For two-lane roads: include TCPs (C-027) and opposing-direction signs (C-019, C-001-1 on opposite side)
-- Include C-022 (End Road Work) downstream
-- Output JSON only`;
+CRITICAL RULES:
+- Select the correct layout (A, B, C, or D) based on road type, lanes affected, and duration
+- Use exact distanceMeters numbers: sign1 at -(2*A+LM+B), sign2 at -(A+LM+B), TCP at -(LM+B+20), merge arrow at -(LM+B)
+- Do NOT include any measurement objects — signs only
+- If flaggers=YES or Layout A: include C-027 STOP/SLOW paddles at both ends of work area
+- Include C-022 (End Road Work) downstream after work area
+- Output valid JSON only`;
 
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
