@@ -21,6 +21,16 @@ import {
   Phone,
   Mail,
   Download,
+  Sparkles,
+  MapPin,
+  Gauge,
+  Layers,
+  Sun,
+  Moon,
+  SunMoon,
+  ChevronRight,
+  ChevronLeft,
+  UploadCloud,
 } from "lucide-react";
 import { useInstallPrompt } from "./useInstallPrompt";
 
@@ -237,6 +247,24 @@ export default function Dashboard() {
   const [renameDraft, setRenameDraft]     = useState("");
   const profileRef = useRef(null);
 
+  /* ── AI Wizard state ── */
+  const [aiStep, setAiStep]       = useState(1);
+  const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, address, speedLimit }
+  const [aiDetails, setAiDetails] = useState({
+    speedLimit: "", lanesAffected: "right", workType: "excavation",
+    timeOfDay: "day", trafficDirection: "N", notes: "",
+  });
+  const [aiPlanInfo, setAiPlanInfo] = useState({
+    companyName: user?.companyName || "",
+    author: user?.name || user?.email || "",
+    contactPerson: user?.name || user?.email || "",
+    logoUrl: "",
+  });
+  const [aiLogoFile, setAiLogoFile] = useState(null);
+  const aiLogoInputRef = useRef(null);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError]           = useState("");
+
   /* sync ?tab= query param */
   useEffect(() => {
     const sp  = new URLSearchParams(loc.search);
@@ -394,10 +422,11 @@ export default function Dashboard() {
   };
 
   const navItems = [
-    { key: "home",     label: "Dashboard", icon: <LayoutDashboard size={16} /> },
-    { key: "new",      label: "New TMP",   icon: <FilePlus2 size={16} /> },
-    { key: "open",     label: "My Plans",  icon: <FolderOpen size={16} /> },
-    { key: "settings", label: "Settings",  icon: <Settings size={16} /> },
+    { key: "home",     label: "Dashboard",    icon: <LayoutDashboard size={16} /> },
+    { key: "ai",       label: "Create with AI", icon: <Sparkles size={16} />, highlight: true },
+    { key: "new",      label: "New TMP",      icon: <FilePlus2 size={16} /> },
+    { key: "open",     label: "My Plans",     icon: <FolderOpen size={16} /> },
+    { key: "settings", label: "Settings",     icon: <Settings size={16} /> },
   ];
 
   /* ── render ── */
@@ -492,6 +521,7 @@ export default function Dashboard() {
           <nav style={{ flex: 1 }}>
             {navItems.map(item => {
               const isActive = active === item.key;
+              const isAI = item.highlight;
               return (
                 <button
                   key={item.key}
@@ -500,16 +530,16 @@ export default function Dashboard() {
                     width: "100%", textAlign: "left", border: "none",
                     display: "flex", alignItems: "center", gap: 10,
                     padding: "9px 10px", borderRadius: 6, marginBottom: 2,
-                    background: isActive ? C.primaryBg : "transparent",
-                    color: isActive ? C.primary : C.text,
-                    fontWeight: isActive ? 600 : 500,
+                    background: isActive ? (isAI ? "#7c3aed" : C.primaryBg) : (isAI ? "#f3f0ff" : "transparent"),
+                    color: isActive ? (isAI ? "#fff" : C.primary) : (isAI ? "#7c3aed" : C.text),
+                    fontWeight: isAI || isActive ? 600 : 500,
                     fontSize: 14, cursor: "pointer", fontFamily: "inherit",
                     transition: "background .12s",
                   }}
-                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = C.hover; }}
-                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = "transparent"; }}
+                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = isAI ? "#ede9fe" : C.hover; }}
+                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = isAI ? "#f3f0ff" : "transparent"; }}
                 >
-                  <span style={{ color: isActive ? C.primary : C.muted, display: "flex" }}>{item.icon}</span>
+                  <span style={{ color: isActive ? (isAI ? "#fff" : C.primary) : (isAI ? "#7c3aed" : C.muted), display: "flex" }}>{item.icon}</span>
                   {item.label}
                 </button>
               );
@@ -563,26 +593,63 @@ export default function Dashboard() {
                 Create and manage your traffic management plans.
               </p>
 
-              {/* New TMP card */}
-              <div style={{
-                background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
-                padding: "24px 28px", marginBottom: 32,
-                display: "flex", alignItems: "flex-start", gap: 20,
-              }}>
-                <div style={{
-                  width: 44, height: 44, borderRadius: 8, background: C.primaryBg,
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  <FilePlus2 size={22} color={C.primary} />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>Create a new TMP</div>
-                  <div style={{ color: C.muted, fontSize: 14, marginBottom: 16 }}>
-                    Start designing a traffic management plan for your next project.
+              {/* Action cards row */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 32 }}>
+
+                {/* AI card */}
+                <div
+                  onClick={() => setActive("ai")}
+                  style={{
+                    background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
+                    borderRadius: 10, padding: "24px 28px", cursor: "pointer",
+                    display: "flex", alignItems: "flex-start", gap: 16,
+                    boxShadow: "0 4px 20px rgba(124,58,237,0.25)",
+                    transition: "transform .15s, box-shadow .15s",
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 28px rgba(124,58,237,0.35)"; }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = "none"; e.currentTarget.style.boxShadow = "0 4px 20px rgba(124,58,237,0.25)"; }}
+                >
+                  <div style={{
+                    width: 44, height: 44, borderRadius: 8, background: "rgba(255,255,255,0.2)",
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  }}>
+                    <Sparkles size={22} color="#fff" />
                   </div>
-                  <Btn variant="primary" onClick={() => setActive("new")}>
-                    <FilePlus2 size={15} /> + New TMP
-                  </Btn>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4, color: "#fff" }}>Create with AI</div>
+                    <div style={{ color: "rgba(255,255,255,0.8)", fontSize: 14, marginBottom: 16, lineHeight: 1.5 }}>
+                      Mark your work area and let AI generate a compliant TMP draft.
+                    </div>
+                    <span style={{
+                      display: "inline-flex", alignItems: "center", gap: 6,
+                      background: "rgba(255,255,255,0.2)", color: "#fff",
+                      borderRadius: 6, padding: "7px 14px", fontSize: 13, fontWeight: 600,
+                    }}>
+                      <Sparkles size={13} /> Try AI Wizard
+                    </span>
+                  </div>
+                </div>
+
+                {/* Manual card */}
+                <div style={{
+                  background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+                  padding: "24px 28px", display: "flex", alignItems: "flex-start", gap: 16,
+                }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: 8, background: C.primaryBg,
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  }}>
+                    <FilePlus2 size={22} color={C.primary} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>Create manually</div>
+                    <div style={{ color: C.muted, fontSize: 14, marginBottom: 16, lineHeight: 1.5 }}>
+                      Start with a blank canvas and place signs, cones, and work areas yourself.
+                    </div>
+                    <Btn variant="primary" onClick={() => setActive("new")}>
+                      <FilePlus2 size={15} /> New TMP
+                    </Btn>
+                  </div>
                 </div>
               </div>
 
@@ -633,9 +700,26 @@ export default function Dashboard() {
               </div>
 
               <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Create a new TMP</h1>
-              <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
+              <p style={{ color: C.muted, margin: "0 0 20px", fontSize: 14 }}>
                 Search an address or click on the map to drop a pin, then confirm the location to open the editor.
               </p>
+
+              {/* AI banner */}
+              <div style={{
+                display: "flex", alignItems: "center", gap: 14,
+                background: "linear-gradient(90deg,#7c3aed11 0%,#6d28d911 100%)",
+                border: "1px solid #7c3aed44", borderRadius: 10,
+                padding: "14px 18px", marginBottom: 20,
+              }}>
+                <span style={{ fontSize: 22 }}>✨</span>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#7c3aed" }}>Try AI-Assisted TMP</div>
+                  <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Let AI place signs automatically based on your work zone details.</div>
+                </div>
+                <Btn variant="outline" onClick={() => { setActive("ai"); setAiStep(1); }} style={{ borderColor: "#7c3aed", color: "#7c3aed", fontSize: 13 }}>
+                  <Sparkles size={14} /> Create with AI
+                </Btn>
+              </div>
 
               <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
                 <GoogleMapPicker
@@ -647,6 +731,370 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+
+          {/* ══ AI TMP WIZARD ══ */}
+          {active === "ai" && (() => {
+            const steps = ["Work Area", "Plan Details", "Plan Info"];
+
+            /* Step progress bar */
+            function StepBar() {
+              return (
+                <div style={{ display: "flex", alignItems: "center", gap: 0, marginBottom: 32 }}>
+                  {steps.map((label, i) => {
+                    const idx = i + 1;
+                    const done = aiStep > idx;
+                    const cur  = aiStep === idx;
+                    return (
+                      <div key={i} style={{ display: "flex", alignItems: "center" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <div style={{
+                            width: 28, height: 28, borderRadius: "50%", fontSize: 13, fontWeight: 700,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                            background: done ? "#7c3aed" : cur ? "#7c3aed" : C.border,
+                            color: done || cur ? "#fff" : C.muted,
+                          }}>{done ? "✓" : idx}</div>
+                          <span style={{ fontSize: 13, fontWeight: cur ? 700 : 500, color: cur ? "#7c3aed" : done ? C.text : C.muted }}>{label}</span>
+                        </div>
+                        {i < steps.length - 1 && (
+                          <div style={{ width: 48, height: 2, background: done ? "#7c3aed" : C.border, margin: "0 12px" }} />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            /* field style helper */
+            const fld = (extra = {}) => ({
+              width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`,
+              borderRadius: 8, padding: "10px 14px", fontSize: 14, fontFamily: "inherit",
+              color: C.text, outline: "none", background: C.white, ...extra,
+            });
+            const lbl = { fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 6, display: "block" };
+            const row = { marginBottom: 20 };
+
+            /* Nav buttons */
+            function WizardNav({ onBack, onNext, nextLabel = "Next", nextDisabled = false, nextColor = "#7c3aed" }) {
+              return (
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 32 }}>
+                  {onBack ? (
+                    <button onClick={onBack} style={{
+                      display: "flex", alignItems: "center", gap: 6, border: `1px solid ${C.border}`,
+                      background: C.white, borderRadius: 8, padding: "10px 20px", fontSize: 14,
+                      fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: C.text,
+                    }}>
+                      <ChevronLeft size={16} /> Back
+                    </button>
+                  ) : <div />}
+                  <button onClick={onNext} disabled={nextDisabled} style={{
+                    display: "flex", alignItems: "center", gap: 6,
+                    background: nextDisabled ? C.border : nextColor, color: "#fff",
+                    border: "none", borderRadius: 8, padding: "10px 24px", fontSize: 14,
+                    fontWeight: 700, cursor: nextDisabled ? "default" : "pointer", fontFamily: "inherit",
+                  }}>
+                    {nextLabel} <ChevronRight size={16} />
+                  </button>
+                </div>
+              );
+            }
+
+            /* ── STEP 1: Work Area ── */
+            if (aiStep === 1) return (
+              <div>
+                <StepBar />
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
+                  <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
+                  Mark Your Work Area
+                </h1>
+                <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
+                  Search the address where work will take place and drop a pin on the road. AI will detect the speed limit and nearby intersections.
+                </p>
+                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
+                  <GoogleMapPicker
+                    onConfirm={(location) => {
+                      setAiWorkArea(location);
+                      setAiDetails(d => ({ ...d, speedLimit: location.speedLimit || "" }));
+                      setAiStep(2);
+                    }}
+                    confirmLabel="Confirm Work Area →"
+                    confirmColor="#7c3aed"
+                  />
+                </div>
+              </div>
+            );
+
+            /* ── STEP 2: Plan Details ── */
+            if (aiStep === 2) return (
+              <div>
+                <StepBar />
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Plan Details</h1>
+                <p style={{ color: C.muted, margin: "0 0 28px", fontSize: 14 }}>
+                  Tell AI about the work so it can apply the right MOTI 2020 sign spacing and sequencing rules.
+                </p>
+
+                {aiWorkArea && (
+                  <div style={{
+                    background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 8,
+                    padding: "12px 16px", marginBottom: 24, display: "flex", alignItems: "center", gap: 10,
+                  }}>
+                    <MapPin size={16} color="#7c3aed" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: 13, color: "#5b21b6", fontWeight: 500 }}>
+                      {aiWorkArea.label || aiWorkArea.address || "Work area selected"}
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: "28px 32px" }}>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+                    {/* Speed limit */}
+                    <div style={row}>
+                      <label style={lbl}><Gauge size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />Posted Speed Limit (km/h)</label>
+                      <input
+                        type="number" placeholder="e.g. 50"
+                        value={aiDetails.speedLimit}
+                        onChange={e => setAiDetails(d => ({ ...d, speedLimit: e.target.value }))}
+                        style={fld()}
+                      />
+                    </div>
+
+                    {/* Work type */}
+                    <div style={row}>
+                      <label style={lbl}><Layers size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />Type of Work</label>
+                      <select value={aiDetails.workType} onChange={e => setAiDetails(d => ({ ...d, workType: e.target.value }))} style={fld()}>
+                        <option value="excavation">Excavation</option>
+                        <option value="paving">Paving / Resurfacing</option>
+                        <option value="utility">Utility Work</option>
+                        <option value="telecom">Telecom / Cable</option>
+                        <option value="concrete">Concrete Work</option>
+                        <option value="landscaping">Landscaping / Grading</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+
+                    {/* Lanes affected */}
+                    <div style={row}>
+                      <label style={lbl}>Lane(s) Affected</label>
+                      <select value={aiDetails.lanesAffected} onChange={e => setAiDetails(d => ({ ...d, lanesAffected: e.target.value }))} style={fld()}>
+                        <option value="right">Right lane only</option>
+                        <option value="left">Left lane only</option>
+                        <option value="both">Both lanes (alternating)</option>
+                        <option value="shoulder">Shoulder only</option>
+                        <option value="sidewalk">Sidewalk / Boulevard</option>
+                        <option value="full">Full road closure</option>
+                      </select>
+                    </div>
+
+                    {/* Time of day */}
+                    <div style={row}>
+                      <label style={lbl}>Time of Work</label>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        {[
+                          { val: "day",   label: "Day",   icon: <Sun size={14} /> },
+                          { val: "night", label: "Night", icon: <Moon size={14} /> },
+                          { val: "both",  label: "Both",  icon: <SunMoon size={14} /> },
+                        ].map(opt => (
+                          <button
+                            key={opt.val}
+                            onClick={() => setAiDetails(d => ({ ...d, timeOfDay: opt.val }))}
+                            style={{
+                              flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+                              padding: "10px 0", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                              border: `2px solid ${aiDetails.timeOfDay === opt.val ? "#7c3aed" : C.border}`,
+                              background: aiDetails.timeOfDay === opt.val ? "#f3f0ff" : C.white,
+                              color: aiDetails.timeOfDay === opt.val ? "#7c3aed" : C.muted,
+                              cursor: "pointer", fontFamily: "inherit",
+                            }}
+                          >{opt.icon}{opt.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Traffic direction */}
+                  <div style={{ gridColumn: "1 / -1", marginBottom: 4 }}>
+                    <label style={lbl}>Direction Traffic Flows Through Work Zone</label>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {[
+                        { val: "N", label: "Northbound ↑" },
+                        { val: "S", label: "Southbound ↓" },
+                        { val: "E", label: "Eastbound →" },
+                        { val: "W", label: "Westbound ←" },
+                        { val: "NE", label: "NE ↗" },
+                        { val: "NW", label: "NW ↖" },
+                        { val: "SE", label: "SE ↘" },
+                        { val: "SW", label: "SW ↙" },
+                      ].map(opt => (
+                        <button key={opt.val} onClick={() => setAiDetails(d => ({ ...d, trafficDirection: opt.val }))} style={{
+                          padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                          border: `2px solid ${aiDetails.trafficDirection === opt.val ? "#7c3aed" : C.border}`,
+                          background: aiDetails.trafficDirection === opt.val ? "#f3f0ff" : C.white,
+                          color: aiDetails.trafficDirection === opt.val ? "#7c3aed" : C.muted,
+                          cursor: "pointer", fontFamily: "inherit",
+                        }}>{opt.label}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Notes */}
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label style={lbl}>Additional Notes <span style={{ color: C.muted, fontWeight: 400 }}>(optional)</span></label>
+                    <textarea
+                      rows={3} placeholder="e.g. Driveway at 45m from start, intersection at south end, temporary traffic signals in use..."
+                      value={aiDetails.notes}
+                      onChange={e => setAiDetails(d => ({ ...d, notes: e.target.value }))}
+                      style={{ ...fld(), resize: "vertical", lineHeight: 1.5 }}
+                    />
+                  </div>
+                </div>
+
+                <WizardNav
+                  onBack={() => setAiStep(1)}
+                  onNext={() => setAiStep(3)}
+                  nextDisabled={!aiDetails.speedLimit}
+                />
+              </div>
+            );
+
+            /* ── STEP 3: Plan Info ── */
+            if (aiStep === 3) {
+              function handleLogoChange(e) {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setAiLogoFile(file);
+                const reader = new FileReader();
+                reader.onload = ev => setAiPlanInfo(d => ({ ...d, logoUrl: ev.target.result }));
+                reader.readAsDataURL(file);
+              }
+
+              function handleOpenInEditor() {
+                // Save wizard setup for the Editor to pick up
+                localStorage.setItem("tmp_new_location", JSON.stringify(aiWorkArea));
+                localStorage.setItem("tmp_ai_setup", JSON.stringify({ workArea: aiWorkArea, details: aiDetails, planInfo: aiPlanInfo }));
+
+                // Reset wizard
+                setAiStep(1);
+                setAiWorkArea(null);
+                nav("/editor?ai=setup");
+              }
+
+              return (
+                <div>
+                  <StepBar />
+                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Plan Info</h1>
+                  <p style={{ color: C.muted, margin: "0 0 28px", fontSize: 14 }}>
+                    This information will appear in the title block of your TMP. Pre-filled from your company profile.
+                  </p>
+
+                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: "28px 32px" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+
+                      {/* Company name */}
+                      <div style={row}>
+                        <label style={lbl}>Company Name</label>
+                        <input
+                          placeholder="Your company name"
+                          value={aiPlanInfo.companyName}
+                          onChange={e => setAiPlanInfo(d => ({ ...d, companyName: e.target.value }))}
+                          style={fld()}
+                        />
+                      </div>
+
+                      {/* Author */}
+                      <div style={row}>
+                        <label style={lbl}>Author / Prepared by</label>
+                        <input
+                          placeholder="Your name"
+                          value={aiPlanInfo.author}
+                          onChange={e => setAiPlanInfo(d => ({ ...d, author: e.target.value }))}
+                          style={fld()}
+                        />
+                      </div>
+
+                      {/* Contact person */}
+                      <div style={row}>
+                        <label style={lbl}>Contact Person on Site</label>
+                        <input
+                          placeholder="Site supervisor name"
+                          value={aiPlanInfo.contactPerson}
+                          onChange={e => setAiPlanInfo(d => ({ ...d, contactPerson: e.target.value }))}
+                          style={fld()}
+                        />
+                      </div>
+
+                      {/* Logo upload */}
+                      <div style={row}>
+                        <label style={lbl}>Company Logo</label>
+                        <div
+                          onClick={() => aiLogoInputRef.current?.click()}
+                          style={{
+                            border: `2px dashed ${C.border}`, borderRadius: 8, padding: "12px 16px",
+                            cursor: "pointer", display: "flex", alignItems: "center", gap: 12,
+                            background: "#fafbfc",
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.borderColor = "#7c3aed"}
+                          onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
+                        >
+                          {aiPlanInfo.logoUrl ? (
+                            <img src={aiPlanInfo.logoUrl} alt="logo" style={{ height: 36, maxWidth: 80, objectFit: "contain", borderRadius: 4 }} />
+                          ) : (
+                            <UploadCloud size={20} color={C.muted} />
+                          )}
+                          <span style={{ fontSize: 13, color: C.muted }}>
+                            {aiPlanInfo.logoUrl ? "Click to change logo" : "Click to upload logo"}
+                          </span>
+                        </div>
+                        <input
+                          ref={aiLogoInputRef} type="file" accept="image/*"
+                          style={{ display: "none" }}
+                          onChange={handleLogoChange}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Summary card */}
+                  <div style={{
+                    background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 10,
+                    padding: "16px 20px", marginTop: 20,
+                    display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12,
+                  }}>
+                    {[
+                      { label: "Location", val: aiWorkArea?.label || aiWorkArea?.address || "—" },
+                      { label: "Speed limit", val: aiDetails.speedLimit ? `${aiDetails.speedLimit} km/h` : "—" },
+                      { label: "Work type", val: aiDetails.workType },
+                      { label: "Lanes", val: aiDetails.lanesAffected },
+                      { label: "Time", val: aiDetails.timeOfDay },
+                      { label: "Company", val: aiPlanInfo.companyName || "—" },
+                    ].map(item => (
+                      <div key={item.label}>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: "#7c3aed", textTransform: "uppercase", letterSpacing: ".06em" }}>{item.label}</div>
+                        <div style={{ fontSize: 13, color: "#3b0764", fontWeight: 500, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.val}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {aiError && (
+                    <div style={{
+                      background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8,
+                      padding: "12px 16px", marginTop: 16, fontSize: 13, color: "#b91c1c",
+                    }}>{aiError}</div>
+                  )}
+
+                  <WizardNav
+                    onBack={() => { setAiError(""); setAiStep(2); }}
+                    onNext={handleOpenInEditor}
+                    nextLabel="Open in Editor"
+                    nextDisabled={!aiPlanInfo.companyName}
+                    nextColor="#7c3aed"
+                  />
+                </div>
+              );
+            }
+
+            return null;
+          })()}
 
           {/* ══ MY PLANS ══ */}
           {active === "open" && (
