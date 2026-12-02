@@ -10,7 +10,7 @@ import {
   LayoutList, ClipboardList, FileText, Compass, SlidersHorizontal,
   TextCursorInput, Minus, Square, Type, Table2, Image as ImageIcon,
   FilePlus, FolderOpen, Save as SaveIcon, Printer, Download, Share2,
-  ChevronDown, ChevronUp, Plus,
+  ChevronDown, ChevronUp, Plus, Eraser,
 } from "lucide-react";
 
 
@@ -2639,6 +2639,7 @@ useEffect(() => {
         zRef: 17,
         stands: [],
         _aiNote: s.note || "",
+        _aiGenerated: true,
       };
     }).filter(Boolean);
     if (!newSigns.length) return;
@@ -2735,6 +2736,15 @@ useEffect(() => {
         )
       );
     }
+  }
+
+  function clearAiObjects() {
+    pushHistory();
+    setPlacedSigns(prev => prev.filter(s => !s._aiGenerated));
+    setConesFeatures(prev => prev.filter(f => !f._aiGenerated));
+    setWorkAreas(prev => prev.filter(w => !w._aiGenerated));
+    setMeasurements(prev => prev.filter(m => !m._aiGenerated));
+    setAiMeasurements([]);
   }
 
   async function handleGenerateAiDraft() {
@@ -9348,6 +9358,7 @@ const tileIconStyle = {
               <RibbonGroup>
                 <RibbonIconButton icon={Undo2} label="Undo" tooltip="Undo (Ctrl+Z)" onClick={doUndo} />
                 <RibbonIconButton icon={Redo2} label="Redo" tooltip="Redo (Ctrl+Y)" onClick={doRedo} />
+                <RibbonIconButton icon={Eraser} label="Clear AI" tooltip="Remove all AI-generated signs, cones, work area and measurements" onClick={clearAiObjects} />
               </RibbonGroup>
             )}
             {activeTab === "Tools" && (

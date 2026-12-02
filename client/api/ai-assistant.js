@@ -620,13 +620,26 @@ Signs: ${signs.length} signs placed at exact MOTI distances (A=${A}m, B=${B}m, L
       }
     } catch (_) { /* use fallback summary */ }
 
+    // Validate sign codes against known BC TMM 2020 allowlist — substitute unknowns
+    const KNOWN_SIGN_CODES = new Set([
+      "C-004","C-001-1","C-013-R","C-013-L","C-017-3R","C-017-3L",
+      "C-018-1A","C-019","C-022","C-027",
+    ]);
+    const validatedSigns = signs.map(s => {
+      if (s.code && !KNOWN_SIGN_CODES.has(s.code)) {
+        console.warn(`[generate-tmp] Unknown sign code "${s.code}" — substituting C-004`);
+        return { ...s, code: "C-004", label: "Road Work Ahead", _substituted: true };
+      }
+      return s;
+    });
+
     const layout = {
       layoutRef, summary, reasoning: reasoning + " " + summary, suggestedComments,
-      signs, cones, workAreaPolygon, workAreaLengthMeters: workLen, measurements,
+      signs: validatedSigns, cones, workAreaPolygon, workAreaLengthMeters: workLen, measurements,
       bearing: roadInfo?.bearing ?? DIRECTION_BEARING[parsed.trafficDirection] ?? 0,
       workAreaCenter: { lat: workArea.lat, lng: workArea.lng },
     };
-    console.log("[generate-tmp] layout signs:", signs.length, "speed:", spd, "layout:", layoutRef);
+    console.log("[generate-tmp] layout signs:", layout.signs.length, "speed:", spd, "layout:", layoutRef);
     return json(res, 200, layout);
   }
 
