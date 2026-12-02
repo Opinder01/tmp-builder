@@ -2654,6 +2654,70 @@ useEffect(() => {
       setAiMeasurements(annots);
     }
 
+    // PHASE 2: Native cone polylines, work area polygon, measurement lines
+    const LANE_EDGE_M = 3.7;
+
+    if (Array.isArray(layout.cones)) {
+      const newCones = layout.cones.map((seg, i) => {
+        const sideM = seg.side === "left" ? -1 : 1;
+        let path;
+        if (seg.role === "taper") {
+          // Diagonal: starts at centreline, ends at lane edge
+          path = [
+            offsetLatLng(seg.startDistM, 0),
+            offsetLatLng(seg.endDistM, sideM * LANE_EDGE_M),
+          ];
+        } else {
+          // Buffer: straight along lane edge
+          path = [
+            offsetLatLng(seg.startDistM, sideM * LANE_EDGE_M),
+            offsetLatLng(seg.endDistM,   sideM * LANE_EDGE_M),
+          ];
+        }
+        return { id: `ai_cone_${i}_${now}`, typeId: seg.typeId || "cone", path, _aiGenerated: true };
+      });
+      if (newCones.length > 0) setConesFeatures(prev => [...prev, ...newCones]);
+    }
+
+    if (layout.workAreaPolygon) {
+      const wa = layout.workAreaPolygon;
+      const sideM = wa.side === "left" ? -1 : 1;
+      const inner = sideM * LANE_EDGE_M;
+      const outer = sideM * (LANE_EDGE_M + 3.0);
+      const waPath = [
+        offsetLatLng(wa.startDistM, inner),
+        offsetLatLng(wa.endDistM,   inner),
+        offsetLatLng(wa.endDistM,   outer),
+        offsetLatLng(wa.startDistM, outer),
+      ];
+      setWorkAreas(prev => [...prev, {
+        id: `ai_wa_${now}`,
+        path: waPath,
+        color: wa.color ?? "#ffcc0066",
+        _aiGenerated: true,
+      }]);
+    }
+
+    if (Array.isArray(layout.measurements)) {
+      const measLineOff = SIDE_OFFSET + 14;
+      const newMeas = layout.measurements
+        .filter(m => m.fromDist != null && m.toDist != null)
+        .map((m, i) => {
+          const sideM = m.side === "left" ? -1 : 1;
+          return {
+            id: `ai_meas_${i}_${now}`,
+            mode: "distance",
+            path: [
+              offsetLatLng(m.fromDist, sideM * measLineOff),
+              offsetLatLng(m.toDist,   sideM * measLineOff),
+            ],
+            labelOverride: m.label,
+            _aiGenerated: true,
+          };
+        });
+      if (newMeas.length > 0) setMeasurements(prev => [...prev, ...newMeas]);
+    }
+
     // Stagger sign placement so they appear one-by-one on the map
     setPlacedSigns([]);
     newSigns.forEach((sign, i) => {

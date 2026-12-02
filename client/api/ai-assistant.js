@@ -482,7 +482,7 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
     const mergeCode   = laneSide === "left" ? "C-017-3L" : "C-017-3R";
     const laneCode    = laneSide === "left" ? "C-013-L"  : "C-013-R";
 
-    let layoutRef, layoutName, signs, cones;
+    let layoutRef, layoutName, signs, cones, workAreaPolygon;
 
     if (isBrief) {
       layoutRef  = "Fig.7.4";
@@ -537,7 +537,11 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
       ];
     }
 
-    cones = { taperLengthMeters:LM, bufferLengthMeters:B, spacingMeters:spd <= 60 ? 10 : 15 };
+    cones = [
+      { typeId:"cone", role:"taper",  startDistM:-(LM+B), endDistM:-B, side:laneSide },
+      { typeId:"cone", role:"buffer", startDistM:-B,       endDistM:0,  side:laneSide },
+    ];
+    workAreaPolygon = { startDistM:0, endDistM:workLen, side:laneSide, color:"#ffcc0066" };
 
     // ── Side street signs (from Overpass detected intersections) ──────────────
     const roadBearing = roadInfo?.bearing ?? DIRECTION_BEARING[parsed.trafficDirection] ?? 0;
@@ -618,7 +622,7 @@ Signs: ${signs.length} signs placed at exact MOTI distances (A=${A}m, B=${B}m, L
 
     const layout = {
       layoutRef, summary, reasoning: reasoning + " " + summary, suggestedComments,
-      signs, cones, workAreaLengthMeters: workLen, measurements,
+      signs, cones, workAreaPolygon, workAreaLengthMeters: workLen, measurements,
       bearing: roadInfo?.bearing ?? DIRECTION_BEARING[parsed.trafficDirection] ?? 0,
       workAreaCenter: { lat: workArea.lat, lng: workArea.lng },
     };
