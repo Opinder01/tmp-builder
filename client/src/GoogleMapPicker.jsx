@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GoogleMap, Marker, useLoadScript } from "@react-google-maps/api";
+import { GoogleMap, Marker, Polygon, useLoadScript } from "@react-google-maps/api";
 
 export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a" }) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
@@ -12,12 +12,20 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
 
   const [map, setMap] = useState(null);
   const mapRef = useRef(null);
+
+  // ── Pin mode state ──
   const [marker, setMarker] = useState(null);
   const [label, setLabel] = useState("");
   const [inputValue, setInputValue] = useState("");
   const [suggestions, setSuggestions] = useState([]);
   const [placesLib, setPlacesLib] = useState(null);
   const sessionTokenRef = useRef(null);
+
+  // ── Draw mode state ──
+  const [drawMode, setDrawMode] = useState(false);        // pencil active
+  const [drawnPoints, setDrawnPoints] = useState([]);     // polygon vertices
+  const [geometryConfirmed, setGeometryConfirmed] = useState(false); // after "Confirm Geometry"
+  const [polygonLengthM, setPolygonLengthM] = useState(0); // longest bounding-box dimension
 
   const defaultCenter = useMemo(() => ({ lat: 43.6532, lng: -79.3832 }), []);
 
@@ -52,7 +60,6 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
     try {
       const place = suggestion.placePrediction.toPlace();
       await place.fetchFields({ fields: ["displayName", "formattedAddress", "location"] });
-
       const loc = place.location;
       const lat = typeof loc.lat === "function" ? loc.lat() : loc.lat;
       const lng = typeof loc.lng === "function" ? loc.lng() : loc.lng;
@@ -62,23 +69,77 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
       setInputValue(addr);
       setSuggestions([]);
       sessionTokenRef.current = null;
-
       const m = mapRef.current;
-      if (m) {
-        m.panTo({ lat, lng });
-        m.setZoom(16);
-      }
+      if (m) { m.panTo({ lat, lng }); m.setZoom(16); }
     } catch (err) {
       console.error("Place details error:", err);
     }
   }, []);
 
+  // ── Map click: add polygon point (draw mode) or drop pin (pin mode) ──
   const onMapClick = useCallback((e) => {
     const lat = e.latLng.lat();
     const lng = e.latLng.lng();
+    if (drawMode && !geometryConfirmed) {
+      setDrawnPoints(prev => [...prev, { lat, lng }]);
+    } else if (!drawMode) {
+      setMarker({ lat, lng });
+      setLabel("Pinned location");
+    }
+  }, [drawMode, geometryConfirmed]);
+
+  // ── Activate pencil draw mode ──
+  function startDrawing() {
+    setDrawMode(true);
+    setGeometryConfirmed(false);
+    setDrawnPoints([]);
+    setMarker(null);
+    setLabel("");
+  }
+
+  // ── Switch back to pin mode ──
+  function switchToPin() {
+    setDrawMode(false);
+    setGeometryConfirmed(false);
+    setDrawnPoints([]);
+    setMarker(null);
+    setLabel("");
+  }
+
+  // ── Undo last drawn point ──
+  function undoPoint() {
+    setDrawnPoints(prev => prev.slice(0, -1));
+  }
+
+  // ── Confirm Geometry: compute centroid + work zone length from bounding box ──
+  function confirmGeometry() {
+    if (drawnPoints.length < 3) return;
+    const lat = drawnPoints.reduce((s, p) => s + p.lat, 0) / drawnPoints.length;
+    const lng = drawnPoints.reduce((s, p) => s + p.lng, 0) / drawnPoints.length;
+
+    // Longest bounding-box dimension = work zone length along the road
+    const lats = drawnPoints.map(p => p.lat);
+    const lngs = drawnPoints.map(p => p.lng);
+    const latSpanM = (Math.max(...lats) - Math.min(...lats)) * 111320;
+    const lngSpanM = (Math.max(...lngs) - Math.min(...lngs)) * 111320 * Math.cos(lat * Math.PI / 180);
+    const computedLengthM = Math.max(1, Math.round(Math.max(latSpanM, lngSpanM)));
+
+    setPolygonLengthM(computedLengthM);
     setMarker({ lat, lng });
-    setLabel("Pinned location");
-  }, []);
+    setLabel("Drawn work area");
+    setGeometryConfirmed(true);
+    setDrawMode(false);
+  }
+
+  // ── Redraw: clear confirmed polygon and restart drawing ──
+  function redrawPolygon() {
+    setGeometryConfirmed(false);
+    setDrawMode(true);
+    setDrawnPoints([]);
+    setPolygonLengthM(0);
+    setMarker(null);
+    setLabel("");
+  }
 
   if (!apiKey) {
     return (
@@ -95,9 +156,14 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
   if (loadError) return <div style={{ padding: 16 }}>Map failed to load.</div>;
   if (!isLoaded) return <div style={{ padding: 16 }}>Loading map…</div>;
 
+  const canConfirmGeometry = drawnPoints.length >= 3 && !geometryConfirmed;
+  const canOpenDraft = geometryConfirmed && marker;
+  const canConfirmPin = !drawMode && marker && !geometryConfirmed;
+
   return (
     <div style={{ maxWidth: 980 }}>
-      {/* Search Bar */}
+
+      {/* ── Search Bar ── */}
       <div style={{ position: "relative", marginBottom: 12 }}>
         <input
           value={inputValue}
@@ -105,27 +171,15 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
           onBlur={() => setTimeout(() => setSuggestions([]), 150)}
           placeholder="Search address…"
           style={{
-            width: "100%",
-            padding: "12px 14px",
-            borderRadius: 12,
-            border: "1px solid #e5e7eb",
-            outline: "none",
-            boxSizing: "border-box",
+            width: "100%", padding: "12px 14px", borderRadius: 12,
+            border: "1px solid #e5e7eb", outline: "none", boxSizing: "border-box",
           }}
         />
         {suggestions.length > 0 && (
           <ul style={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            background: "#fff",
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
-            margin: 0,
-            padding: 0,
-            listStyle: "none",
-            zIndex: 1000,
+            position: "absolute", top: "100%", left: 0, right: 0,
+            background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8,
+            margin: 0, padding: 0, listStyle: "none", zIndex: 1000,
             boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
           }}>
             {suggestions.map((s, i) => (
@@ -133,14 +187,12 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
                 key={i}
                 onMouseDown={() => selectSuggestion(s)}
                 style={{
-                  padding: "10px 14px",
-                  cursor: "pointer",
+                  padding: "10px 14px", cursor: "pointer",
                   borderBottom: i < suggestions.length - 1 ? "1px solid #f1f5f9" : "none",
-                  fontSize: 14,
-                  color: "#1e293b",
+                  fontSize: 14, color: "#1e293b",
                 }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "#f8fafc"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "#fff"}
+                onMouseEnter={e => e.currentTarget.style.background = "#f8fafc"}
+                onMouseLeave={e => e.currentTarget.style.background = "#fff"}
               >
                 {s.placePrediction?.text?.text || ""}
               </li>
@@ -149,13 +201,107 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
         )}
       </div>
 
-      {/* Map */}
+      {/* ── Mode Toolbar ── */}
       <div style={{
-        height: 420,
-        borderRadius: 14,
-        border: "1px solid #e5e7eb",
-        overflow: "hidden",
-        background: "#f8fafc",
+        display: "flex", alignItems: "center", gap: 8,
+        marginBottom: 10, flexWrap: "wrap",
+      }}>
+        {/* Pin mode button */}
+        <button
+          onClick={switchToPin}
+          title="Drop a single pin"
+          style={{
+            display: "flex", alignItems: "center", gap: 6,
+            padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+            border: `2px solid ${!drawMode && !geometryConfirmed ? "#2563eb" : "#e2e8f0"}`,
+            background: !drawMode && !geometryConfirmed ? "#dbeafe" : "#f8fafc",
+            color: !drawMode && !geometryConfirmed ? "#1d4ed8" : "#64748b",
+            cursor: "pointer", fontFamily: "inherit",
+          }}
+        >
+          📍 Pin
+        </button>
+
+        {/* Draw / Pencil button */}
+        <button
+          onClick={startDrawing}
+          title="Draw work area polygon"
+          style={{
+            display: "flex", alignItems: "center", gap: 6,
+            padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+            border: `2px solid ${drawMode ? "#7c3aed" : geometryConfirmed ? "#16a34a" : "#e2e8f0"}`,
+            background: drawMode ? "#f3f0ff" : geometryConfirmed ? "#dcfce7" : "#f8fafc",
+            color: drawMode ? "#7c3aed" : geometryConfirmed ? "#15803d" : "#64748b",
+            cursor: "pointer", fontFamily: "inherit",
+          }}
+        >
+          ✏️ Draw Work Area
+          {geometryConfirmed && " ✓"}
+        </button>
+
+        {/* Undo point (only in active draw mode) */}
+        {drawMode && drawnPoints.length > 0 && !geometryConfirmed && (
+          <button
+            onClick={undoPoint}
+            title="Undo last point"
+            style={{
+              display: "flex", alignItems: "center", gap: 6,
+              padding: "7px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+              border: "1px solid #e2e8f0", background: "#fff",
+              color: "#64748b", cursor: "pointer", fontFamily: "inherit",
+            }}
+          >
+            ↩ Undo
+          </button>
+        )}
+
+        {/* Redraw (after geometry confirmed) */}
+        {geometryConfirmed && (
+          <button
+            onClick={redrawPolygon}
+            style={{
+              display: "flex", alignItems: "center", gap: 6,
+              padding: "7px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+              border: "1px solid #e2e8f0", background: "#fff",
+              color: "#64748b", cursor: "pointer", fontFamily: "inherit",
+            }}
+          >
+            🔄 Redraw
+          </button>
+        )}
+
+        {/* Point count badge */}
+        {drawMode && drawnPoints.length > 0 && (
+          <span style={{
+            fontSize: 12, color: "#7c3aed", fontWeight: 600,
+            background: "#f3f0ff", border: "1px solid #c4b5fd",
+            borderRadius: 20, padding: "4px 10px",
+          }}>
+            {drawnPoints.length} point{drawnPoints.length !== 1 ? "s" : ""}
+            {drawnPoints.length < 3 ? " (need 3+)" : " — ready to confirm"}
+          </span>
+        )}
+      </div>
+
+      {/* ── Draw mode instruction banner ── */}
+      {drawMode && !geometryConfirmed && (
+        <div style={{
+          background: "#faf5ff", border: "1px solid #c4b5fd", borderRadius: 10,
+          padding: "10px 14px", marginBottom: 10,
+          fontSize: 13, color: "#6d28d9", fontWeight: 500,
+          display: "flex", alignItems: "center", gap: 8,
+        }}>
+          ✏️ <span>Click on the map to place points around your work area. Place at least 3 points, then click <b>Confirm Geometry</b>.</span>
+        </div>
+      )}
+
+      {/* ── Map ── */}
+      <div style={{
+        height: 420, borderRadius: 14,
+        border: `2px solid ${drawMode ? "#7c3aed" : geometryConfirmed ? "#16a34a" : "#e5e7eb"}`,
+        overflow: "hidden", background: "#f8fafc",
+        cursor: drawMode && !geometryConfirmed ? "crosshair" : "default",
+        transition: "border-color 0.2s",
       }}>
         <GoogleMap
           mapContainerStyle={{ width: "100%", height: "100%" }}
@@ -167,50 +313,158 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
             streetViewControl: false,
             mapTypeControl: false,
             fullscreenControl: false,
+            draggableCursor: drawMode && !geometryConfirmed ? "crosshair" : undefined,
           }}
         >
-          {marker && <Marker position={marker} />}
+          {/* Pin marker (pin mode or centroid after draw) */}
+          {marker && !drawMode && (
+            <Marker position={marker} />
+          )}
+
+          {/* Polygon fill while drawing */}
+          {drawnPoints.length >= 2 && (
+            <Polygon
+              paths={drawnPoints}
+              options={{
+                fillColor: geometryConfirmed ? "#16a34a" : "#7c3aed",
+                fillOpacity: geometryConfirmed ? 0.18 : 0.15,
+                strokeColor: geometryConfirmed ? "#16a34a" : "#7c3aed",
+                strokeOpacity: 0.9,
+                strokeWeight: 2,
+              }}
+            />
+          )}
+
+          {/* Vertex dots while actively drawing */}
+          {drawMode && drawnPoints.map((pt, i) => (
+            <Marker
+              key={i}
+              position={pt}
+              icon={{
+                path: window.google.maps.SymbolPath.CIRCLE,
+                scale: 6,
+                fillColor: "#7c3aed",
+                fillOpacity: 1,
+                strokeColor: "#fff",
+                strokeWeight: 2,
+              }}
+            />
+          ))}
+
+          {/* Centroid marker after confirmation */}
+          {geometryConfirmed && marker && (
+            <Marker
+              position={marker}
+              icon={{
+                path: window.google.maps.SymbolPath.CIRCLE,
+                scale: 8,
+                fillColor: "#16a34a",
+                fillOpacity: 1,
+                strokeColor: "#fff",
+                strokeWeight: 2,
+              }}
+            />
+          )}
         </GoogleMap>
       </div>
 
-      {/* Confirm Row */}
+      {/* ── Bottom Row ── */}
       <div style={{
-        display: "flex",
-        justifyContent: "space-between",
-        gap: 12,
-        marginTop: 12,
-        alignItems: "center",
+        display: "flex", justifyContent: "space-between",
+        gap: 12, marginTop: 12, alignItems: "center", flexWrap: "wrap",
       }}>
-        <div style={{ color: "#475569" }}>
-          {marker ? (
+
+        {/* Status text */}
+        <div style={{ color: "#475569", fontSize: 14 }}>
+          {geometryConfirmed && marker ? (
             <>
-              <b>Selected:</b> {label || "Location"} <br />
+              <b style={{ color: "#15803d" }}>✓ Work area geometry confirmed</b><br />
               <span style={{ fontSize: 13 }}>
-                Lat: {marker.lat.toFixed(6)} | Lng: {marker.lng.toFixed(6)}
+                Centre: {marker.lat.toFixed(6)}, {marker.lng.toFixed(6)} · {drawnPoints.length} vertices · <b>~{polygonLengthM} m</b>
               </span>
             </>
+          ) : drawMode ? (
+            drawnPoints.length === 0
+              ? "Click on the map to start drawing the work area boundary."
+              : drawnPoints.length < 3
+                ? `${drawnPoints.length} point${drawnPoints.length !== 1 ? "s" : ""} placed — need at least 3 to confirm.`
+                : `${drawnPoints.length} points placed — click Confirm Geometry when done.`
+          ) : marker ? (
+            <>
+              <b>Selected:</b> {label || "Location"}<br />
+              <span style={{ fontSize: 13 }}>Lat: {marker.lat.toFixed(6)} | Lng: {marker.lng.toFixed(6)}</span>
+            </>
           ) : (
-            "Tip: search an address or click on the map to drop a pin."
+            "Tip: search an address or click the map to drop a pin, or use ✏️ Draw to outline your work area."
           )}
         </div>
 
-        <button
-          disabled={!marker}
-          onClick={() => onConfirm({ ...marker, label })}
-          style={{
-            padding: "10px 14px",
-            borderRadius: 12,
-            border: "1px solid #e5e7eb",
-            background: marker ? confirmColor : "#94a3b8",
-            color: "#fff",
-            fontWeight: 800,
-            cursor: marker ? "pointer" : "not-allowed",
-            height: 44,
-            minWidth: 160,
-          }}
-        >
-          {confirmLabel}
-        </button>
+        {/* Buttons */}
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+
+          {/* Confirm Geometry — shown while drawing with 3+ points */}
+          {canConfirmGeometry && (
+            <button
+              onClick={confirmGeometry}
+              style={{
+                padding: "10px 18px", borderRadius: 12,
+                border: "none", background: "#7c3aed", color: "#fff",
+                fontWeight: 700, cursor: "pointer", fontSize: 14,
+                fontFamily: "inherit",
+                boxShadow: "0 2px 8px rgba(124,58,237,0.3)",
+              }}
+            >
+              ✓ Confirm Geometry
+            </button>
+          )}
+
+          {/* Open Draft — shown after geometry is confirmed (draw mode) */}
+          {canOpenDraft && (
+            <button
+              onClick={() => onConfirm({ ...marker, label, polygon: drawnPoints, lengthM: polygonLengthM })}
+              style={{
+                padding: "10px 18px", borderRadius: 12,
+                border: "none", background: "#16a34a", color: "#fff",
+                fontWeight: 800, cursor: "pointer", fontSize: 14,
+                fontFamily: "inherit", height: 44, minWidth: 160,
+                boxShadow: "0 2px 8px rgba(22,163,74,0.3)",
+              }}
+            >
+              Open Draft →
+            </button>
+          )}
+
+          {/* Regular confirm — shown in pin mode */}
+          {canConfirmPin && (
+            <button
+              onClick={() => onConfirm({ ...marker, label })}
+              style={{
+                padding: "10px 14px", borderRadius: 12,
+                border: "1px solid #e5e7eb",
+                background: confirmColor, color: "#fff",
+                fontWeight: 800, cursor: "pointer",
+                height: 44, minWidth: 160, fontFamily: "inherit",
+              }}
+            >
+              {confirmLabel}
+            </button>
+          )}
+
+          {/* Disabled placeholder when nothing is ready */}
+          {!canConfirmGeometry && !canOpenDraft && !canConfirmPin && (
+            <button
+              disabled
+              style={{
+                padding: "10px 14px", borderRadius: 12,
+                border: "1px solid #e2e8f0", background: "#94a3b8",
+                color: "#fff", fontWeight: 700, cursor: "not-allowed",
+                height: 44, minWidth: 160, fontFamily: "inherit",
+              }}
+            >
+              {drawMode ? "Confirm Geometry" : confirmLabel}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

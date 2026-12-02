@@ -2594,7 +2594,10 @@ useEffect(() => {
     const now = Date.now();
     const newSigns = layout.signs.map((s, i) => {
       const item = getSignById(s.code);
-      if (!item) return null;
+      if (!item) {
+        console.warn(`[applyAiLayout] Unknown sign code "${s.code}" — skipped`);
+        return null;
+      }
       // Side street signs have direct lat/lng; main road signs use distanceMeters
       let pos;
       if (s.lat != null && s.lng != null) {

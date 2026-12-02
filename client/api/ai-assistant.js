@@ -417,8 +417,8 @@ out body;>;out skel qt;`;
             system: `Extract TMP parameters from a natural language description. Return ONLY valid JSON with these exact keys.`,
             messages: [{ role: "user", content:
               `Extract from: "${command.slice(0, 500)}"
-Return JSON only: {"speedKmh":number,"lanesAffected":"right"|"left","workType":string,"trafficDirection":"N"|"S"|"E"|"W"|"NE"|"NW"|"SE"|"SW","workDuration":"brief"|"short"|"long","needsFlaggers":true|false,"notes":string}
-Defaults if unclear: speedKmh=50, lanesAffected="right", workType="road work", trafficDirection="N", workDuration="short", needsFlaggers=true, notes=""`
+Return JSON only: {"speedKmh":number,"lanesAffected":"right"|"left","laneCount":number,"workType":string,"trafficDirection":"N"|"S"|"E"|"W"|"NE"|"NW"|"SE"|"SW","workDuration":"brief"|"short"|"long","needsFlaggers":true|false,"notes":string}
+Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for highway/divided/multilane roads), workType="road work", trafficDirection="N", workDuration="short", needsFlaggers=true, notes=""`
             }],
           }),
         });
@@ -429,6 +429,7 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", workType="road work", t
           parsed = {
             speedLimit:       String(pJson.speedKmh || 50),
             lanesAffected:    pJson.lanesAffected || "right",
+            laneCount:        parseInt(pJson.laneCount) || 1,
             workType:         pJson.workType || "road work",
             trafficDirection: pJson.trafficDirection || "N",
             workDuration:     pJson.workDuration || "short",
@@ -460,9 +461,10 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", workType="road work", t
     const A       = A_SPACING[spd] || A_SPACING[50];
     const B       = B_BUFFER[spd]  || B_BUFFER[50];
     const LM      = LM_TAPER[spd]  || LM_TAPER[50];
-    const workLen = workArea.lengthM || 30;
+    const workLen = (workArea?.lengthM > 0) ? Math.round(workArea.lengthM) : 30;
     const isBrief = parsed.workDuration === "brief";
-    const isMultilane = /multi|highway|freeway|divided/i.test(parsed.lanesAffected || "");
+    // Multilane: use laneCount from NL parse (reliable) rather than a regex on lanesAffected
+    const isMultilane = (parseInt(parsed.laneCount) || 1) >= 2;
     const laneSide    = parsed.lanesAffected === "left" ? "left" : "right";
     const oppSide     = laneSide === "left" ? "right" : "left";
     const mergeCode   = laneSide === "left" ? "C-017-3L" : "C-017-3R";
