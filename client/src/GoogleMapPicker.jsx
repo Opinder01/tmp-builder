@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GoogleMap, Marker, useLoadScript } from "@react-google-maps/api";
 
-export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a" }) {
+import WorkGeometryControls, { WorkGeometryOverlay } from "./WorkGeometryControls";
+
+export default function GoogleMapPicker({ geometryMode = false, onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a" }) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   const libraries = useMemo(() => ["places", "geometry"], []);
   const { isLoaded, loadError } = useLoadScript({
@@ -10,6 +12,9 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
     libraries,
   });
 
+  const [polygon, setPolygon] = useState([]);
+  const [road, setRoad] = useState([]);
+  const [mode, setMode] = useState("polygon");
   const [map, setMap] = useState(null);
   const mapRef = useRef(null);
   const [marker, setMarker] = useState(null);
@@ -76,9 +81,13 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
   const onMapClick = useCallback((e) => {
     const lat = e.latLng.lat();
     const lng = e.latLng.lng();
+    if (geometryMode) {
+      (mode === "polygon" ? setPolygon : setRoad)(points => [...points, { lat, lng }]);
+      return;
+    }
     setMarker({ lat, lng });
     setLabel("Pinned location");
-  }, []);
+  }, [geometryMode, mode]);
 
   if (!apiKey) {
     return (
@@ -165,15 +174,17 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
           onClick={onMapClick}
           options={{
             streetViewControl: false,
-            mapTypeControl: false,
+            mapTypeControl: geometryMode,
             fullscreenControl: false,
           }}
         >
           {marker && <Marker position={marker} />}
+          {geometryMode && <WorkGeometryOverlay polygon={polygon} road={road}/>}
+          {geometryMode && [polygon[0], road[0]].filter(Boolean).map((p,i)=><Marker key={i} position={p} clickable={false}/>)}
         </GoogleMap>
       </div>
 
-      {/* Confirm Row */}
+      {geometryMode ? <WorkGeometryControls {...{ polygon,setPolygon,road,setRoad,mode,setMode,onConfirm,label }}/> :
       <div style={{
         display: "flex",
         justifyContent: "space-between",
@@ -211,7 +222,7 @@ export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Loc
         >
           {confirmLabel}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -2535,6 +2535,18 @@ useEffect(() => {
   const [placedSigns, setPlacedSigns] = useState([]);
   const [signHoveredId, setSignHoveredId] = useState(null);
 
+  const importedGeometryKey = useRef(null);
+  useEffect(() => {
+    const draft = location.state?.workGeometry;
+    if (!draft || importedGeometryKey.current === location.key) return;
+    importedGeometryKey.current = location.key;
+    pushHistory();
+    setWorkAreas(prev => [...prev, {id:crypto.randomUUID(),path:draft.polygon,color:"#00c853",
+      draftStatus:"requires_review",regularPostedSpeedKmh:draft.speedKmh,confirmedRoadPath:draft.road}]);
+    setMeasurements(prev => [...prev, {id:crypto.randomUUID(),mode:"combined",path:draft.path,zRef:18}]);
+    nav(location.pathname, {replace:true,state:null});
+  }, [location.key, location.pathname, location.state, nav]);
+
   /* ================= AI layout loader (?ai=1) ================= */
   useEffect(() => {
     const params = new URLSearchParams(location.search);
