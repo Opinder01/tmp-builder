@@ -292,30 +292,178 @@ export default async function handler(req, res) {
   if (rateLimit(`ai:${session.email}:${ip}`, 30, 3600))
     return json(res, 429, { error: "Too many AI requests. Please wait before sending more." });
 
-  const { action, messages, workArea, details, planInfo } = req.body || {};
+  const { action, messages, workArea, details, planInfo, command, roadInfo } = req.body || {};
+
+  // ── Shared geo helpers ────────────────────────────────────────────────────
+  function calcBearing(lat1, lon1, lat2, lon2) {
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const φ1 = lat1 * Math.PI / 180, φ2 = lat2 * Math.PI / 180;
+    return ((Math.atan2(Math.sin(dLon)*Math.cos(φ2), Math.cos(φ1)*Math.sin(φ2)-Math.sin(φ1)*Math.cos(φ2)*Math.cos(dLon))*180/Math.PI)+360)%360;
+  }
+  function haversineM(lat1, lon1, lat2, lon2) {
+    const R=6371000, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
+    const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+  }
+  function offsetLatLng(baseLat, baseLng, bearingDeg, distM) {
+    const r = bearingDeg * Math.PI / 180;
+    const cosLat = Math.cos(baseLat * Math.PI / 180);
+    return { lat: baseLat + distM*Math.cos(r)/111320, lng: baseLng + distM*Math.sin(r)/(111320*cosLat) };
+  }
+
+  // ── Route: Detect road info from OpenStreetMap ────────────────────────────
+  if (action === "detect-road") {
+    const { lat, lng, radiusM = 250 } = req.body || {};
+    if (!lat || !lng) return json(res, 400, { error: "lat/lng required" });
+
+    const query = `[out:json][timeout:25];
+(way(around:${Math.min(radiusM,400)},${lat},${lng})[highway~"^(residential|primary|secondary|tertiary|unclassified|trunk|motorway|service|living_street)$"];);
+out body;>;out skel qt;`;
+
+    let ovData;
+    try {
+      const r = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      ovData = await r.json();
+    } catch (e) {
+      return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+    }
+
+    const ways = ovData.elements.filter(e => e.type==="way");
+    const nodeMap = {};
+    ovData.elements.filter(e => e.type==="node").forEach(n => { nodeMap[n.id]=n; });
+
+    if (!ways.length) return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+
+    const HW_RANK = { motorway:7, trunk:6, primary:5, secondary:4, tertiary:3, unclassified:2, residential:1, service:0, living_street:0 };
+    const scored = ways.map(w => {
+      const nodes = (w.nodes||[]).map(id=>nodeMap[id]).filter(Boolean);
+      const minDist = nodes.length ? Math.min(...nodes.map(n=>haversineM(lat,lng,n.lat,n.lon))) : 999999;
+      return { way:w, rank:HW_RANK[w.tags?.highway]??0, minDist };
+    }).sort((a,b)=>b.rank-a.rank||a.minDist-b.minDist);
+
+    const mainWay = scored[0]?.way;
+    if (!mainWay) return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+
+    const hwType = mainWay.tags?.highway||"residential";
+    let speedKmh = { residential:50, living_street:30, unclassified:50, tertiary:50, secondary:60, primary:60, trunk:80, motorway:110 }[hwType]||50;
+    if (mainWay.tags?.maxspeed) {
+      const ms = parseInt(String(mainWay.tags.maxspeed).replace(/[^0-9]/g,""));
+      if (ms>0) speedKmh=ms;
+    }
+
+    // Bearing from nodes closest to center
+    const mainNodes = (mainWay.nodes||[]).map(id=>nodeMap[id]).filter(Boolean);
+    let bearing = 0;
+    if (mainNodes.length>=2) {
+      const dists = mainNodes.map(n=>haversineM(lat,lng,n.lat,n.lon));
+      const ci = dists.indexOf(Math.min(...dists));
+      const n1=mainNodes[Math.max(0,ci-1)], n2=mainNodes[Math.min(mainNodes.length-1,ci+1)];
+      if (n1&&n2&&n1!==n2) bearing=calcBearing(n1.lat,n1.lon,n2.lat,n2.lon);
+    }
+
+    const roadName = mainWay.tags?.name||mainWay.tags?.ref||"Road";
+
+    // Find side streets: other ways sharing a node with main way within radius
+    const mainNodeSet = new Set(mainWay.nodes||[]);
+    const sideStreets = [];
+    const bearingRad = bearing*Math.PI/180;
+
+    for (const { way } of scored) {
+      if (way.id===mainWay.id) continue;
+      const sharedIds = (way.nodes||[]).filter(id=>mainNodeSet.has(id));
+      for (const nid of sharedIds) {
+        const n = nodeMap[nid];
+        if (!n) continue;
+        const dist = haversineM(lat,lng,n.lat,n.lon);
+        if (dist>radiusM) continue;
+        // Bearing of side street away from intersection
+        const wayNodes=(way.nodes||[]).map(id=>nodeMap[id]).filter(Boolean);
+        const nIdx=wayNodes.findIndex(wn=>wn?.id===nid);
+        let ssBearing=0;
+        if (nIdx>=0&&wayNodes.length>=2) {
+          const nxt = nIdx+1<wayNodes.length ? wayNodes[nIdx+1] : wayNodes[nIdx-1];
+          if (nxt) ssBearing=calcBearing(n.lat,n.lon,nxt.lat,nxt.lon);
+        }
+        // Signed distance from center along main road axis
+        const dN=(n.lat-lat)*111320, dE=(n.lon-lng)*111320*Math.cos(lat*Math.PI/180);
+        const signedDist=Math.round(dN*Math.cos(bearingRad)+dE*Math.sin(bearingRad));
+        sideStreets.push({ lat:n.lat, lng:n.lon, name:way.tags?.name||way.tags?.ref||"Side Street", type:way.tags?.highway||"residential", bearing:Math.round(ssBearing), distFromCenter:signedDist });
+      }
+    }
+
+    return json(res, 200, { speedKmh, bearing:Math.round(bearing), roadName, roadType:hwType, sideStreets });
+  }
 
   // ── Route: Generate TMP layout ─────────────────────────────────────────────
   if (action === "generate-tmp") {
     const anthropicKey = process.env.ANTHROPIC_API_KEY;
     if (!anthropicKey) return json(res, 500, { error: "AI service not configured." });
-    if (!workArea || !details) return json(res, 400, { error: "Missing workArea or details." });
+    if (!workArea) return json(res, 400, { error: "Missing workArea." });
 
     const DIRECTION_BEARING = { N:0, NE:45, E:90, SE:135, S:180, SW:225, W:270, NW:315 };
 
-    // ── Deterministic sign placement (server computes all positions from MOTI tables) ──
+    // ── Step 1: Parse natural language command (if provided) ──────────────────
+    let parsed = details || {};
+    if (command && command.trim().length > 4) {
+      try {
+        const pRes = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: JSON.stringify({
+            model: "claude-haiku-4-5", max_tokens: 256,
+            system: `Extract TMP parameters from a natural language description. Return ONLY valid JSON with these exact keys.`,
+            messages: [{ role: "user", content:
+              `Extract from: "${command.slice(0, 500)}"
+Return JSON only: {"speedKmh":number,"lanesAffected":"right"|"left","workType":string,"trafficDirection":"N"|"S"|"E"|"W"|"NE"|"NW"|"SE"|"SW","workDuration":"brief"|"short"|"long","needsFlaggers":true|false,"notes":string}
+Defaults if unclear: speedKmh=50, lanesAffected="right", workType="road work", trafficDirection="N", workDuration="short", needsFlaggers=true, notes=""`
+            }],
+          }),
+        });
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          const pText = (pData.content?.[0]?.text || "").replace(/```json?\s*/gi,"").replace(/```\s*/gi,"").trim();
+          const pJson = JSON.parse(pText.slice(pText.indexOf("{"), pText.lastIndexOf("}") + 1));
+          parsed = {
+            speedLimit:       String(pJson.speedKmh || 50),
+            lanesAffected:    pJson.lanesAffected || "right",
+            workType:         pJson.workType || "road work",
+            trafficDirection: pJson.trafficDirection || "N",
+            workDuration:     pJson.workDuration || "short",
+            needsFlaggers:    pJson.needsFlaggers !== false,
+            notes:            pJson.notes || "",
+          };
+          console.log("[generate-tmp] parsed command:", parsed);
+        }
+      } catch (e) {
+        console.warn("[generate-tmp] NL parse failed, using defaults:", e.message);
+      }
+    }
+
+    // ── Step 2: Deterministic sign placement from MOTI tables ─────────────────
     const A_SPACING = { 50:40, 60:60, 70:80, 80:100, 90:150, 100:150, 110:200, 120:200 };
     const B_BUFFER  = { 50:30, 60:40, 70:60, 80:80,  90:110, 100:140, 110:170, 120:200 };
     const LM_TAPER  = { 50:35, 60:55, 70:160, 80:190, 90:210, 100:230, 110:250, 120:280 };
     const LD = 30;
 
-    const spd     = parseInt(details.speedLimit) || 50;
+    // Use Overpass-detected road info if available (more reliable than NL parse)
+    if (roadInfo?.speedKmh && roadInfo.speedKmh > 0) parsed.speedLimit = String(roadInfo.speedKmh);
+    if (roadInfo?.bearing != null && !parsed.trafficDirection) {
+      // Convert bearing to nearest cardinal for layout selection
+      const dirs = ["N","NE","E","SE","S","SW","W","NW"];
+      parsed.trafficDirection = dirs[Math.round(roadInfo.bearing/45)%8];
+    }
+
+    const spd     = parseInt(parsed.speedLimit) || 50;
     const A       = A_SPACING[spd] || A_SPACING[50];
     const B       = B_BUFFER[spd]  || B_BUFFER[50];
     const LM      = LM_TAPER[spd]  || LM_TAPER[50];
     const workLen = workArea.lengthM || 30;
-    const isBrief = details.workDuration === "brief";
-    const isMultilane = /multi|highway|freeway|divided/i.test(details.lanesAffected || "");
-    const laneSide    = details.lanesAffected === "left" ? "left" : "right";
+    const isBrief = parsed.workDuration === "brief";
+    const isMultilane = /multi|highway|freeway|divided/i.test(parsed.lanesAffected || "");
+    const laneSide    = parsed.lanesAffected === "left" ? "left" : "right";
     const oppSide     = laneSide === "left" ? "right" : "left";
     const mergeCode   = laneSide === "left" ? "C-017-3L" : "C-017-3R";
     const laneCode    = laneSide === "left" ? "C-013-L"  : "C-013-R";
@@ -377,6 +525,37 @@ export default async function handler(req, res) {
 
     cones = { taperLengthMeters:LM, bufferLengthMeters:B, spacingMeters:spd <= 60 ? 10 : 15 };
 
+    // ── Side street signs (from Overpass detected intersections) ──────────────
+    const roadBearing = roadInfo?.bearing ?? DIRECTION_BEARING[parsed.trafficDirection] ?? 0;
+    const workZoneStart = -(LM+B); // upstream edge of taper
+    const workZoneEnd   = workLen + LD;
+
+    if (Array.isArray(roadInfo?.sideStreets) && roadInfo.sideStreets.length > 0) {
+      let ssIdx = 0;
+      for (const ss of roadInfo.sideStreets) {
+        const d = ss.distFromCenter;
+        const isUpstream   = d < 0 && d > -(3*A+LM+B+50);  // upstream of work zone
+        const isDownstream = d > 0 && d < workZoneEnd+50;    // downstream of work zone
+
+        // Determine which way the side street heads away from main road
+        // ss.bearing points AWAY from center — use that for sign placement
+        const ssBearIn  = (ss.bearing + 180) % 360; // heading INTO main road (driver approaching from side street)
+        const prefix = `ss${ssIdx++}`;
+
+        if (isUpstream) {
+          // Drivers coming from this side street need advance warning before they reach the work zone
+          const far  = offsetLatLng(ss.lat, ss.lng, ss.bearing, Math.min(A, 60));   // "Road Work Ahead"
+          const near = offsetLatLng(ss.lat, ss.lng, ss.bearing, 15);                 // "Prepare to Stop / TCP Ahead"
+          signs.push({ id:`${prefix}_rwa`, code:"C-018-1A", label:`Road Work Ahead (${ss.name})`, lat:far.lat,  lng:far.lng,  rotDeg:Math.round(ssBearIn), note:`Side street: ${ss.name}` });
+          signs.push({ id:`${prefix}_tcp`, code:"C-001-1",  label:`TCP Ahead (${ss.name})`,       lat:near.lat, lng:near.lng, rotDeg:Math.round(ssBearIn), note:`Side street: ${ss.name}` });
+        } else if (isDownstream) {
+          // Drivers exiting the work zone via this side street see End Road Work
+          const pos = offsetLatLng(ss.lat, ss.lng, ss.bearing, 15);
+          signs.push({ id:`${prefix}_end`, code:"C-022", label:`End Road Work (${ss.name})`, lat:pos.lat, lng:pos.lng, rotDeg:Math.round(ssBearIn), note:`Side street exit: ${ss.name}` });
+        }
+      }
+    }
+
     // Distance annotations between consecutive Approach-A signs (sorted by position)
     const approachASigns = signs.filter(s => s.side === laneSide).sort((a,b) => a.distanceMeters - b.distanceMeters);
     const measurements = [];
@@ -402,9 +581,9 @@ export default async function handler(req, res) {
 Layout: ${layoutName} (${layoutRef})
 Speed: ${spd} km/h
 Location: ${workArea.label || workArea.address || "BC, Canada"}
-Work type: ${details.workType || "road work"}
-Flaggers: ${details.needsFlaggers === true ? "YES" : details.needsFlaggers === false ? "NO" : "per MOTI rules"}
-Work duration: ${details.workDuration || "not specified"}
+Work type: ${parsed.workType || "road work"}
+Flaggers: ${parsed.needsFlaggers === true ? "YES" : parsed.needsFlaggers === false ? "NO" : "per MOTI rules"}
+Work duration: ${parsed.workDuration || "not specified"}
 Signs: ${signs.length} signs placed at exact MOTI distances (A=${A}m, B=${B}m, LM=${LM}m)`;
 
     let summary = `${layoutName}: ${signs.length} signs placed per MOTI 2020 at ${spd} km/h spacing (A=${A}m, B=${B}m, LM=${LM}m).`;
@@ -426,7 +605,7 @@ Signs: ${signs.length} signs placed at exact MOTI distances (A=${A}m, B=${B}m, L
     const layout = {
       layoutRef, summary, reasoning: reasoning + " " + summary, suggestedComments,
       signs, cones, workAreaLengthMeters: workLen, measurements,
-      bearing: DIRECTION_BEARING[details.trafficDirection] ?? 0,
+      bearing: roadInfo?.bearing ?? DIRECTION_BEARING[parsed.trafficDirection] ?? 0,
       workAreaCenter: { lat: workArea.lat, lng: workArea.lng },
     };
     console.log("[generate-tmp] layout signs:", signs.length, "speed:", spd, "layout:", layoutRef);

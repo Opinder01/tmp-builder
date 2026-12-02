@@ -2592,14 +2592,22 @@ useEffect(() => {
     const newSigns = layout.signs.map((s, i) => {
       const item = getSignById(s.code);
       if (!item) return null;
-      const sideMultiplier = s.side === "left" ? -1 : s.side === "center" ? 0 : 1;
-      const pos = offsetLatLng(s.distanceMeters, sideMultiplier * SIDE_OFFSET);
+      // Side street signs have direct lat/lng; main road signs use distanceMeters
+      let pos;
+      if (s.lat != null && s.lng != null) {
+        pos = { lat: s.lat, lng: s.lng };
+      } else {
+        const sideMultiplier = s.side === "left" ? -1 : s.side === "center" ? 0 : 1;
+        pos = offsetLatLng(s.distanceMeters, sideMultiplier * SIDE_OFFSET);
+      }
       const signW = Math.round((item.defaultWidth ?? 64) * 0.55);
       const signH = Math.round((item.defaultHeight ?? 64) * 0.55);
-      // Signs face toward oncoming traffic (opposite of the direction they serve)
-      const rotDeg = s.side === "left"
-        ? Math.round(bearing % 360)
-        : Math.round((bearing + 180) % 360);
+      // Side street signs carry explicit rotDeg; main road signs computed from bearing
+      const rotDeg = s.rotDeg != null
+        ? s.rotDeg
+        : s.side === "left"
+          ? Math.round(bearing % 360)
+          : Math.round((bearing + 180) % 360);
       return {
         id: `ai_${i}_${now}`,
         code: item.code,

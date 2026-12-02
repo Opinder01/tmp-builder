@@ -250,20 +250,13 @@ export default function Dashboard() {
   /* ── AI Wizard state ── */
   const [aiStep, setAiStep]       = useState(1);
   const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, address, speedLimit }
-  const [aiDetails, setAiDetails] = useState({
-    speedLimit: "", lanesAffected: "right", workType: "excavation",
-    timeOfDay: "day", trafficDirection: "N", notes: "",
-  });
-  const [aiPlanInfo, setAiPlanInfo] = useState({
-    companyName: user?.companyName || "",
-    author: user?.name || user?.email || "",
-    contactPerson: user?.name || user?.email || "",
-    logoUrl: "",
-  });
-  const [aiLogoFile, setAiLogoFile] = useState(null);
-  const aiLogoInputRef = useRef(null);
+  const [aiCommand, setAiCommand]   = useState("");   // natural language command
+  const [aiCompany, setAiCompany]   = useState(user?.companyName || "");
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError]           = useState("");
+  const [aiPipelineStage, setAiPipelineStage] = useState(0); // 0-7
+  const [aiRoadInfo, setAiRoadInfo]           = useState(null); // from detect-road
+  const [aiRoadLoading, setAiRoadLoading]     = useState(false);
 
   /* sync ?tab= query param */
   useEffect(() => {
@@ -734,7 +727,7 @@ export default function Dashboard() {
 
           {/* ══ AI TMP WIZARD ══ */}
           {active === "ai" && (() => {
-            const steps = ["Work Area", "Plan Details", "Plan Info"];
+            const steps = ["Work Area", "Command", "Generating"];
 
             /* Step progress bar */
             function StepBar() {
@@ -830,10 +823,27 @@ export default function Dashboard() {
                 </p>
                 <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
                   <GoogleMapPicker
-                    onConfirm={(location) => {
+                    onConfirm={async (location) => {
                       setAiWorkArea(location);
-                      setAiDetails(d => ({ ...d, speedLimit: location.speedLimit || "" }));
+                      setAiRoadInfo(null);
+                      setAiRoadLoading(true);
                       setAiStep(2);
+                      // Auto-detect road info from Overpass API
+                      try {
+                        const token = localStorage.getItem("sessionToken") || "";
+                        const r = await fetch("/api/ai-assistant", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                          body: JSON.stringify({
+                            action: "detect-road",
+                            lat: location.lat,
+                            lng: location.lng,
+                            radiusM: Math.max((location.lengthM || 50) + 150, 250),
+                          }),
+                        });
+                        if (r.ok) setAiRoadInfo(await r.json());
+                      } catch (_) { /* silently ignore */ }
+                      finally { setAiRoadLoading(false); }
                     }}
                     confirmLabel="Confirm Work Area →"
                     confirmColor="#7c3aed"
@@ -842,271 +852,224 @@ export default function Dashboard() {
               </div>
             );
 
-            /* ── STEP 2: Plan Details ── */
-            if (aiStep === 2) return (
-              <div>
-                <StepBar />
-                <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Plan Details</h1>
-                <p style={{ color: C.muted, margin: "0 0 28px", fontSize: 14 }}>
-                  Tell AI about the work so it can apply the right MOTI 2020 sign spacing and sequencing rules.
-                </p>
+            /* ── STEP 2: Natural Language Command ── */
+            if (aiStep === 2) {
+              const canGenerate = aiCommand.trim().length >= 10;
 
-                {aiWorkArea && (
-                  <div style={{
-                    background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 8,
-                    padding: "12px 16px", marginBottom: 24, display: "flex", alignItems: "center", gap: 10,
-                  }}>
-                    <MapPin size={16} color="#7c3aed" style={{ flexShrink: 0 }} />
-                    <span style={{ fontSize: 13, color: "#5b21b6", fontWeight: 500 }}>
-                      {aiWorkArea.label || aiWorkArea.address || "Work area selected"}
-                    </span>
-                  </div>
-                )}
+              async function handleGenerate() {
+                if (!canGenerate) return;
+                setAiError("");
+                setAiStep(3);
+                setAiPipelineStage(0);
+                setAiGenerating(true);
 
-                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: "28px 32px" }}>
+                // Animate pipeline stages while API runs
+                const STAGE_MS = [600, 700, 800, 700, 600, 500]; // ms per stage
+                let stageIdx = 0;
+                const advanceStage = () => {
+                  stageIdx++;
+                  setAiPipelineStage(stageIdx);
+                };
+                const timers = [];
+                let cumulativeMs = 0;
+                STAGE_MS.forEach((ms) => {
+                  cumulativeMs += ms;
+                  timers.push(setTimeout(advanceStage, cumulativeMs));
+                });
 
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-                    {/* Speed limit */}
-                    <div style={row}>
-                      <label style={lbl}><Gauge size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />Posted Speed Limit (km/h)</label>
-                      <input
-                        type="number" placeholder="e.g. 50"
-                        value={aiDetails.speedLimit}
-                        onChange={e => setAiDetails(d => ({ ...d, speedLimit: e.target.value }))}
-                        style={fld()}
-                      />
-                    </div>
+                try {
+                  const token = localStorage.getItem("sessionToken") || "";
+                  const res = await fetch("/api/ai-assistant", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+                    body: JSON.stringify({
+                      action: "generate-tmp",
+                      workArea: aiWorkArea,
+                      command: aiCommand,
+                      planInfo: { companyName: aiCompany },
+                      roadInfo: aiRoadInfo || null,
+                    }),
+                  });
+                  const layout = await res.json();
+                  if (!res.ok) throw new Error(layout.error || "Generation failed");
 
-                    {/* Work type */}
-                    <div style={row}>
-                      <label style={lbl}><Layers size={13} style={{ verticalAlign: "middle", marginRight: 4 }} />Type of Work</label>
-                      <select value={aiDetails.workType} onChange={e => setAiDetails(d => ({ ...d, workType: e.target.value }))} style={fld()}>
-                        <option value="excavation">Excavation</option>
-                        <option value="paving">Paving / Resurfacing</option>
-                        <option value="utility">Utility Work</option>
-                        <option value="telecom">Telecom / Cable</option>
-                        <option value="concrete">Concrete Work</option>
-                        <option value="landscaping">Landscaping / Grading</option>
-                        <option value="other">Other</option>
-                      </select>
-                    </div>
+                  // Complete remaining pipeline stages instantly
+                  timers.forEach(t => clearTimeout(t));
+                  setAiPipelineStage(7);
 
-                    {/* Lanes affected */}
-                    <div style={row}>
-                      <label style={lbl}>Lane(s) Affected</label>
-                      <select value={aiDetails.lanesAffected} onChange={e => setAiDetails(d => ({ ...d, lanesAffected: e.target.value }))} style={fld()}>
-                        <option value="right">Right lane only</option>
-                        <option value="left">Left lane only</option>
-                        <option value="both">Both lanes (alternating)</option>
-                        <option value="shoulder">Shoulder only</option>
-                        <option value="sidewalk">Sidewalk / Boulevard</option>
-                        <option value="full">Full road closure</option>
-                      </select>
-                    </div>
+                  // Save layout for editor
+                  localStorage.setItem("tmp_new_location", JSON.stringify(aiWorkArea));
+                  localStorage.setItem("tmp_ai_layout", JSON.stringify({ layout }));
 
-                    {/* Time of day */}
-                    <div style={row}>
-                      <label style={lbl}>Time of Work</label>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        {[
-                          { val: "day",   label: "Day",   icon: <Sun size={14} /> },
-                          { val: "night", label: "Night", icon: <Moon size={14} /> },
-                          { val: "both",  label: "Both",  icon: <SunMoon size={14} /> },
-                        ].map(opt => (
-                          <button
-                            key={opt.val}
-                            onClick={() => setAiDetails(d => ({ ...d, timeOfDay: opt.val }))}
-                            style={{
-                              flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-                              padding: "10px 0", borderRadius: 8, fontSize: 13, fontWeight: 600,
-                              border: `2px solid ${aiDetails.timeOfDay === opt.val ? "#7c3aed" : C.border}`,
-                              background: aiDetails.timeOfDay === opt.val ? "#f3f0ff" : C.white,
-                              color: aiDetails.timeOfDay === opt.val ? "#7c3aed" : C.muted,
-                              cursor: "pointer", fontFamily: "inherit",
-                            }}
-                          >{opt.icon}{opt.label}</button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  // Navigate after a brief pause to show completion
+                  setTimeout(() => {
+                    setAiStep(1);
+                    setAiWorkArea(null);
+                    setAiCommand("");
+                    setAiGenerating(false);
+                    nav("/editor?ai=1");
+                  }, 900);
 
-                  {/* Traffic direction */}
-                  <div style={{ gridColumn: "1 / -1", marginBottom: 4 }}>
-                    <label style={lbl}>Direction Traffic Flows Through Work Zone</label>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      {[
-                        { val: "N", label: "Northbound ↑" },
-                        { val: "S", label: "Southbound ↓" },
-                        { val: "E", label: "Eastbound →" },
-                        { val: "W", label: "Westbound ←" },
-                        { val: "NE", label: "NE ↗" },
-                        { val: "NW", label: "NW ↖" },
-                        { val: "SE", label: "SE ↘" },
-                        { val: "SW", label: "SW ↙" },
-                      ].map(opt => (
-                        <button key={opt.val} onClick={() => setAiDetails(d => ({ ...d, trafficDirection: opt.val }))} style={{
-                          padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
-                          border: `2px solid ${aiDetails.trafficDirection === opt.val ? "#7c3aed" : C.border}`,
-                          background: aiDetails.trafficDirection === opt.val ? "#f3f0ff" : C.white,
-                          color: aiDetails.trafficDirection === opt.val ? "#7c3aed" : C.muted,
-                          cursor: "pointer", fontFamily: "inherit",
-                        }}>{opt.label}</button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Notes */}
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <label style={lbl}>Additional Notes <span style={{ color: C.muted, fontWeight: 400 }}>(optional)</span></label>
-                    <textarea
-                      rows={3} placeholder="e.g. Driveway at 45m from start, intersection at south end, temporary traffic signals in use..."
-                      value={aiDetails.notes}
-                      onChange={e => setAiDetails(d => ({ ...d, notes: e.target.value }))}
-                      style={{ ...fld(), resize: "vertical", lineHeight: 1.5 }}
-                    />
-                  </div>
-                </div>
-
-                <WizardNav
-                  onBack={() => setAiStep(1)}
-                  onNext={() => setAiStep(3)}
-                  nextDisabled={!aiDetails.speedLimit}
-                />
-              </div>
-            );
-
-            /* ── STEP 3: Plan Info ── */
-            if (aiStep === 3) {
-              function handleLogoChange(e) {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                setAiLogoFile(file);
-                const reader = new FileReader();
-                reader.onload = ev => setAiPlanInfo(d => ({ ...d, logoUrl: ev.target.result }));
-                reader.readAsDataURL(file);
-              }
-
-              function handleOpenInEditor() {
-                // Save wizard setup for the Editor to pick up
-                localStorage.setItem("tmp_new_location", JSON.stringify(aiWorkArea));
-                localStorage.setItem("tmp_ai_setup", JSON.stringify({ workArea: aiWorkArea, details: aiDetails, planInfo: aiPlanInfo }));
-
-                // Reset wizard
-                setAiStep(1);
-                setAiWorkArea(null);
-                nav("/editor?ai=setup");
+                } catch (err) {
+                  timers.forEach(t => clearTimeout(t));
+                  setAiGenerating(false);
+                  setAiStep(2);
+                  setAiError(err.message || "Something went wrong. Please try again.");
+                }
               }
 
               return (
                 <div>
                   <StepBar />
-                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Plan Info</h1>
-                  <p style={{ color: C.muted, margin: "0 0 28px", fontSize: 14 }}>
-                    This information will appear in the title block of your TMP. Pre-filled from your company profile.
+                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
+                    <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
+                    Describe Your Work
+                  </h1>
+                  <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
+                    Tell us about your project in plain English. AI will read the TMM 2020 rules, calculate sign spacing, and place everything on the map.
                   </p>
 
-                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: "28px 32px" }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-
-                      {/* Company name */}
-                      <div style={row}>
-                        <label style={lbl}>Company Name</label>
-                        <input
-                          placeholder="Your company name"
-                          value={aiPlanInfo.companyName}
-                          onChange={e => setAiPlanInfo(d => ({ ...d, companyName: e.target.value }))}
-                          style={fld()}
-                        />
+                  {/* Location + detected road info chips */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
+                    {aiWorkArea && (
+                      <div style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 20,
+                        padding: "6px 14px", fontSize: 13, color: "#5b21b6", fontWeight: 500,
+                      }}>
+                        <MapPin size={13} /> {aiWorkArea.label || aiWorkArea.address || "Work area selected"}
                       </div>
-
-                      {/* Author */}
-                      <div style={row}>
-                        <label style={lbl}>Author / Prepared by</label>
-                        <input
-                          placeholder="Your name"
-                          value={aiPlanInfo.author}
-                          onChange={e => setAiPlanInfo(d => ({ ...d, author: e.target.value }))}
-                          style={fld()}
-                        />
+                    )}
+                    {aiRoadLoading && (
+                      <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f8fafc", border:`1px solid ${C.border}`, borderRadius:20, padding:"6px 14px", fontSize:13, color:C.muted }}>
+                        <span style={{ animation:"spin 1s linear infinite", display:"inline-block" }}>⟳</span> Detecting road…
                       </div>
-
-                      {/* Contact person */}
-                      <div style={row}>
-                        <label style={lbl}>Contact Person on Site</label>
-                        <input
-                          placeholder="Site supervisor name"
-                          value={aiPlanInfo.contactPerson}
-                          onChange={e => setAiPlanInfo(d => ({ ...d, contactPerson: e.target.value }))}
-                          style={fld()}
-                        />
-                      </div>
-
-                      {/* Logo upload */}
-                      <div style={row}>
-                        <label style={lbl}>Company Logo</label>
-                        <div
-                          onClick={() => aiLogoInputRef.current?.click()}
-                          style={{
-                            border: `2px dashed ${C.border}`, borderRadius: 8, padding: "12px 16px",
-                            cursor: "pointer", display: "flex", alignItems: "center", gap: 12,
-                            background: "#fafbfc",
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.borderColor = "#7c3aed"}
-                          onMouseLeave={e => e.currentTarget.style.borderColor = C.border}
-                        >
-                          {aiPlanInfo.logoUrl ? (
-                            <img src={aiPlanInfo.logoUrl} alt="logo" style={{ height: 36, maxWidth: 80, objectFit: "contain", borderRadius: 4 }} />
-                          ) : (
-                            <UploadCloud size={20} color={C.muted} />
-                          )}
-                          <span style={{ fontSize: 13, color: C.muted }}>
-                            {aiPlanInfo.logoUrl ? "Click to change logo" : "Click to upload logo"}
-                          </span>
+                    )}
+                    {aiRoadInfo && !aiRoadLoading && (
+                      <>
+                        <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f0fdf4", border:"1px solid #86efac", borderRadius:20, padding:"6px 14px", fontSize:13, color:"#166534", fontWeight:600 }}>
+                          🚦 {aiRoadInfo.speedKmh} km/h detected
                         </div>
-                        <input
-                          ref={aiLogoInputRef} type="file" accept="image/*"
-                          style={{ display: "none" }}
-                          onChange={handleLogoChange}
-                        />
-                      </div>
+                        <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f0fdf4", border:"1px solid #86efac", borderRadius:20, padding:"6px 14px", fontSize:13, color:"#166534", fontWeight:500 }}>
+                          🛣️ {aiRoadInfo.roadName}
+                          {aiRoadInfo.sideStreets?.length > 0 && ` · ${aiRoadInfo.sideStreets.length} intersection${aiRoadInfo.sideStreets.length > 1 ? "s" : ""} detected`}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Command textarea */}
+                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 20 }}>
+                    <label style={{ ...lbl, fontSize: 14, marginBottom: 10 }}>Your instruction</label>
+                    <textarea
+                      rows={4}
+                      placeholder={'e.g. "Close the right lane on Highway 1 for utility work. Speed 60 km/h, 2 days, flaggers required. Traffic flows eastbound."'}
+                      value={aiCommand}
+                      onChange={e => setAiCommand(e.target.value)}
+                      style={{ ...fld(), resize: "vertical", lineHeight: 1.7, fontSize: 15, padding: "14px 16px" }}
+                      autoFocus
+                    />
+                    <div style={{ marginTop: 6, fontSize: 12, color: C.muted }}>
+                      Include: speed limit, lane affected (left/right), traffic direction, work type, duration, flaggers needed.
                     </div>
                   </div>
 
-                  {/* Summary card */}
-                  <div style={{
-                    background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 10,
-                    padding: "16px 20px", marginTop: 20,
-                    display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12,
-                  }}>
-                    {[
-                      { label: "Location", val: aiWorkArea?.label || aiWorkArea?.address || "—" },
-                      { label: "Speed limit", val: aiDetails.speedLimit ? `${aiDetails.speedLimit} km/h` : "—" },
-                      { label: "Work type", val: aiDetails.workType },
-                      { label: "Lanes", val: aiDetails.lanesAffected },
-                      { label: "Time", val: aiDetails.timeOfDay },
-                      { label: "Company", val: aiPlanInfo.companyName || "—" },
-                    ].map(item => (
-                      <div key={item.label}>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: "#7c3aed", textTransform: "uppercase", letterSpacing: ".06em" }}>{item.label}</div>
-                        <div style={{ fontSize: 13, color: "#3b0764", fontWeight: 500, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.val}</div>
-                      </div>
-                    ))}
+                  {/* Company name */}
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ ...lbl, marginBottom: 6 }}>Company Name <span style={{ color: C.muted, fontWeight: 400 }}>(for title block)</span></label>
+                    <input
+                      placeholder="Your company name"
+                      value={aiCompany}
+                      onChange={e => setAiCompany(e.target.value)}
+                      style={{ ...fld(), maxWidth: 360 }}
+                    />
                   </div>
 
                   {aiError && (
-                    <div style={{
-                      background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8,
-                      padding: "12px 16px", marginTop: 16, fontSize: 13, color: "#b91c1c",
-                    }}>{aiError}</div>
+                    <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "12px 16px", marginBottom: 16, fontSize: 13, color: "#b91c1c" }}>
+                      {aiError}
+                    </div>
                   )}
 
                   <WizardNav
-                    onBack={() => { setAiError(""); setAiStep(2); }}
-                    onNext={handleOpenInEditor}
-                    nextLabel="Open in Editor"
-                    nextDisabled={!aiPlanInfo.companyName}
+                    onBack={() => setAiStep(1)}
+                    onNext={handleGenerate}
+                    nextLabel="Generate TMP"
+                    nextDisabled={!canGenerate}
                     nextColor="#7c3aed"
                   />
+                </div>
+              );
+            }
+
+            /* ── STEP 3: Pipeline animation ── */
+            if (aiStep === 3) {
+              const STAGES = [
+                { icon: "💬", label: "Reading your command",         sub: "Parsing natural language instruction" },
+                { icon: "🧠", label: "Interpreting requirements",    sub: "Extracting speed, lanes, work type, duration" },
+                { icon: "📋", label: "TMM 2020 rules engine",        sub: "Verifying requirements · selecting reference layout" },
+                { icon: "📐", label: "Engineering calculations",     sub: "Measuring taper, buffer, sign spacing distances" },
+                { icon: "📍", label: "Geographical positioning",     sub: "GPS alignment · road bearing · side offset" },
+                { icon: "🏗️", label: "Building TMP layout",         sub: "Placing signs on the map" },
+                { icon: "✅", label: "Ready for professional review", sub: "Opening editor…" },
+              ];
+
+              return (
+                <div style={{ maxWidth: 560 }}>
+                  <div style={{ textAlign: "center", marginBottom: 36 }}>
+                    <div style={{ fontSize: 36, marginBottom: 12 }}>✨</div>
+                    <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>Generating Your TMP</h1>
+                    <p style={{ color: C.muted, margin: 0, fontSize: 14 }}>
+                      AI is analyzing your site and applying MOTI 2020 standards…
+                    </p>
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+                    {STAGES.map((stage, i) => {
+                      const done    = aiPipelineStage > i;
+                      const active  = aiPipelineStage === i;
+                      const pending = aiPipelineStage < i;
+                      return (
+                        <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 16, padding: "14px 0", borderBottom: i < STAGES.length - 1 ? `1px solid ${C.border}` : "none" }}>
+                          {/* Status dot */}
+                          <div style={{
+                            width: 36, height: 36, borderRadius: "50%", flexShrink: 0, marginTop: 2,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                            background: done ? "#dcfce7" : active ? "#f3f0ff" : "#f8fafc",
+                            border: `2px solid ${done ? "#16a34a" : active ? "#7c3aed" : C.border}`,
+                            fontSize: 16,
+                            transition: "all 0.3s",
+                          }}>
+                            {done ? "✓" : stage.icon}
+                          </div>
+                          {/* Text */}
+                          <div style={{ flex: 1, paddingTop: 2 }}>
+                            <div style={{
+                              fontSize: 14, fontWeight: 700,
+                              color: done ? "#15803d" : active ? "#7c3aed" : C.muted,
+                              transition: "color 0.3s",
+                            }}>
+                              {stage.label}
+                            </div>
+                            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{stage.sub}</div>
+                          </div>
+                          {/* Loading indicator */}
+                          {active && (
+                            <div style={{ display: "flex", gap: 3, alignItems: "center", paddingTop: 10 }}>
+                              {[0,1,2].map(d => (
+                                <div key={d} style={{
+                                  width: 5, height: 5, borderRadius: "50%", background: "#7c3aed",
+                                  animation: `pulse 1s ease-in-out ${d * 0.2}s infinite`,
+                                }} />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <style>{`@keyframes pulse { 0%,100%{opacity:.3;transform:scale(.8)} 50%{opacity:1;transform:scale(1)} }`}</style>
                 </div>
               );
             }
