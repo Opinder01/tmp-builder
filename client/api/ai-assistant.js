@@ -404,8 +404,13 @@ out body;>;out skel qt;`;
       }
     }
 
+    // Lane count and one-way detection from OSM tags
+    const osmLanes = parseInt(mainWay.tags?.lanes || "0");
+    const laneCount = osmLanes > 0 ? osmLanes : (hwType === "motorway" || hwType === "trunk" ? 2 : 1);
+    const isOneWay = mainWay.tags?.oneway === "yes" || hwType === "motorway";
+
     if (mainNodes.length < 2 || mainNodes.length !== mainWay.nodes.length) return json(res, 200, {status:"unresolved",path:[]});
-    return json(res, 200, { speedKmh, bearing:Math.round(bearing), roadName, roadType:hwType, sideStreets,
+    return json(res, 200, { speedKmh, bearing:Math.round(bearing), roadName, roadType:hwType, laneCount, isOneWay, sideStreets,
       path: mainNodes.map(n => ({lat:n.lat,lng:n.lon})) });
   }
 
@@ -476,7 +481,10 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
     const workLen = (workArea?.lengthM > 0) ? Math.round(workArea.lengthM) : 30;
     const isBrief = parsed.workDuration === "brief";
     // Multilane: use laneCount from NL parse (reliable) rather than a regex on lanesAffected
-    const isMultilane = (parseInt(parsed.laneCount) || 1) >= 2;
+    // Overpass laneCount takes precedence over NL parse
+    const resolvedLaneCount = (roadInfo?.laneCount > 0) ? roadInfo.laneCount : (parseInt(parsed.laneCount) || 1);
+    const isMultilane = resolvedLaneCount >= 2;
+    const isOneWay    = roadInfo?.isOneWay === true;
     const laneSide    = parsed.lanesAffected === "left" ? "left" : "right";
     const oppSide     = laneSide === "left" ? "right" : "left";
     const mergeCode   = laneSide === "left" ? "C-017-3L" : "C-017-3R";
@@ -517,7 +525,7 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
     } else {
       // LAYOUT A — Two-lane two-way, single lane closure with TCPs (most common)
       layoutRef  = "Fig.7.8.1";
-      layoutName = `Layout A — Two-Lane Two-Way, ${laneSide === "left" ? "Left" : "Right"} Lane Closed, with TCPs`;
+      layoutName = `Layout A — ${isOneWay ? "One-Way" : "Two-Lane Two-Way"}, ${laneSide === "left" ? "Left" : "Right"} Lane Closed${isOneWay ? "" : ", with TCPs"}`;
       signs = [
         // Approach A — upstream, closed lane side
         { id:"s1",  code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:-(3*A+LM+B),     side:laneSide, note:`${3*A+LM+B}m upstream (3A)` },
@@ -528,12 +536,14 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
         // Approach A downstream + end
         { id:"s6",  code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:workLen+10,       side:laneSide, note:"downstream TCP" },
         { id:"s7",  code:"C-022",    label:"End Road Work",           distanceMeters:workLen+LD,       side:laneSide, note:"end of work zone" },
-        // Approach B — opposing traffic, open lane side
-        { id:"s8",  code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:workLen+LD+2*A,  side:oppSide,  note:"opposing 2A from taper" },
-        { id:"s9",  code:"C-019",    label:"One Lane Road Ahead",     distanceMeters:workLen+LD+A,    side:oppSide,  note:"opposing 1A from taper" },
-        { id:"s10", code:"C-001-1",  label:"TCP Ahead",               distanceMeters:workLen+LD+20,   side:oppSide,  note:"opposing TCP Ahead" },
-        { id:"s11", code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:workLen+10,       side:oppSide,  note:"opposing TCP" },
-        { id:"s12", code:"C-022",    label:"End Road Work",           distanceMeters:-(LM+B+2*A),     side:oppSide,  note:"opposing end of work zone" },
+        // Approach B — opposing traffic (omitted on one-way roads)
+        ...(isOneWay ? [] : [
+          { id:"s8",  code:"C-018-1A", label:"Road Work Ahead",         distanceMeters:workLen+LD+2*A,  side:oppSide,  note:"opposing 2A from taper" },
+          { id:"s9",  code:"C-019",    label:"One Lane Road Ahead",     distanceMeters:workLen+LD+A,    side:oppSide,  note:"opposing 1A from taper" },
+          { id:"s10", code:"C-001-1",  label:"TCP Ahead",               distanceMeters:workLen+LD+20,   side:oppSide,  note:"opposing TCP Ahead" },
+          { id:"s11", code:"C-027",    label:"STOP/SLOW — TCP",         distanceMeters:workLen+10,       side:oppSide,  note:"opposing TCP" },
+          { id:"s12", code:"C-022",    label:"End Road Work",           distanceMeters:-(LM+B+2*A),     side:oppSide,  note:"opposing end of work zone" },
+        ]),
       ];
     }
 
