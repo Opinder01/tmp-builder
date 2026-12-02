@@ -228,8 +228,8 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
         )}
       </div>
 
-      {/* ── Mode Toolbar ── */}
-      <div style={{
+      {/* ── Mode Toolbar (pin / draw — hidden in geometry mode) ── */}
+      {!geometryMode && <div style={{
         display: "flex", alignItems: "center", gap: 8,
         marginBottom: 10, flexWrap: "wrap",
       }}>
@@ -324,7 +324,7 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
             {drawnPoints.length < 3 ? " (need 3+)" : " — ready to confirm"}
           </span>
         )}
-      </div>
+      </div>}
 
       {/* ── Draw mode instruction banner ── */}
       {drawMode && !geometryConfirmed && (
