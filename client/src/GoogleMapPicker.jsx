@@ -28,9 +28,10 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
 
   // ── Draw mode state ──
   const [drawMode, setDrawMode] = useState(false);        // pencil active
-  const [drawnPoints, setDrawnPoints] = useState([]);     // polygon vertices
+  const [drawnPoints, setDrawnPoints] = useState([]);     // current in-progress polygon vertices
+  const [confirmedSegments, setConfirmedSegments] = useState([]); // [{points, lengthM}]
   const [geometryConfirmed, setGeometryConfirmed] = useState(false); // after "Confirm Geometry"
-  const [polygonLengthM, setPolygonLengthM] = useState(0); // longest bounding-box dimension
+  const [polygonLengthM, setPolygonLengthM] = useState(0); // total length across all segments
 
   const defaultCenter = useMemo(() => ({ lat: 43.6532, lng: -79.3832 }), []);
 
@@ -126,21 +127,37 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
     const lat = drawnPoints.reduce((s, p) => s + p.lat, 0) / drawnPoints.length;
     const lng = drawnPoints.reduce((s, p) => s + p.lng, 0) / drawnPoints.length;
 
-    // Longest bounding-box dimension = work zone length along the road
     const lats = drawnPoints.map(p => p.lat);
     const lngs = drawnPoints.map(p => p.lng);
     const latSpanM = (Math.max(...lats) - Math.min(...lats)) * 111320;
     const lngSpanM = (Math.max(...lngs) - Math.min(...lngs)) * 111320 * Math.cos(lat * Math.PI / 180);
-    const computedLengthM = Math.max(1, Math.round(Math.max(latSpanM, lngSpanM)));
+    const segLengthM = Math.max(1, Math.round(Math.max(latSpanM, lngSpanM)));
 
-    setPolygonLengthM(computedLengthM);
-    setMarker({ lat, lng });
+    const allSegs = [...confirmedSegments, { points: drawnPoints, lengthM: segLengthM }];
+    setConfirmedSegments(allSegs);
+
+    // Combined centroid and total length across all segments
+    const allPts = allSegs.flatMap(s => s.points);
+    const centLat = allPts.reduce((s, p) => s + p.lat, 0) / allPts.length;
+    const centLng = allPts.reduce((s, p) => s + p.lng, 0) / allPts.length;
+    const totalLength = allSegs.reduce((s, seg) => s + seg.lengthM, 0);
+
+    setPolygonLengthM(totalLength);
+    setMarker({ lat: centLat, lng: centLng });
     setLabel("Drawn work area");
     setGeometryConfirmed(true);
     setDrawMode(false);
+    setDrawnPoints([]);
   }
 
-  // ── Redraw: clear confirmed polygon and restart drawing ──
+  // ── Add another segment without discarding confirmed ones ──
+  function addSegment() {
+    setDrawMode(true);
+    setGeometryConfirmed(false);
+    setDrawnPoints([]);
+  }
+
+  // ── Redraw: clear all segments and restart drawing ──
   function redrawPolygon() {
     setGeometryConfirmed(false);
     setDrawMode(true);
@@ -148,6 +165,7 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
     setPolygonLengthM(0);
     setMarker(null);
     setLabel("");
+    setConfirmedSegments([]);
   }
 
   if (!apiKey) {
@@ -279,6 +297,22 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
           </button>
         )}
 
+        {/* Add another work area segment (intersection / multi-polygon) */}
+        {geometryConfirmed && (
+          <button
+            onClick={addSegment}
+            title="Draw another polygon segment (e.g. work area spans an intersection)"
+            style={{
+              display: "flex", alignItems: "center", gap: 6,
+              padding: "7px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+              border: "2px solid #0ea5e9", background: "#f0f9ff",
+              color: "#0369a1", cursor: "pointer", fontFamily: "inherit",
+            }}
+          >
+            + Add Segment
+          </button>
+        )}
+
         {/* Point count badge */}
         {drawMode && drawnPoints.length > 0 && (
           <span style={{
@@ -337,13 +371,26 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
             <>
               {marker && !drawMode && <Marker position={marker} />}
 
+              {/* Confirmed segments in green */}
+              {confirmedSegments.map((seg, i) => (
+                <Polygon
+                  key={`seg_${i}`}
+                  paths={seg.points}
+                  options={{
+                    fillColor: "#16a34a", fillOpacity: 0.18,
+                    strokeColor: "#16a34a", strokeOpacity: 0.9, strokeWeight: 2,
+                  }}
+                />
+              ))}
+
+              {/* Current in-progress polygon */}
               {drawnPoints.length >= 2 && (
                 <Polygon
                   paths={drawnPoints}
                   options={{
-                    fillColor: geometryConfirmed ? "#16a34a" : "#7c3aed",
-                    fillOpacity: geometryConfirmed ? 0.18 : 0.15,
-                    strokeColor: geometryConfirmed ? "#16a34a" : "#7c3aed",
+                    fillColor: "#7c3aed",
+                    fillOpacity: 0.15,
+                    strokeColor: "#7c3aed",
                     strokeOpacity: 0.9,
                     strokeWeight: 2,
                   }}
@@ -395,7 +442,10 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
             <>
               <b style={{ color: "#15803d" }}>✓ Work area geometry confirmed</b><br />
               <span style={{ fontSize: 13 }}>
-                Centre: {marker.lat.toFixed(6)}, {marker.lng.toFixed(6)} · {drawnPoints.length} vertices · <b>~{polygonLengthM} m</b>
+                {confirmedSegments.length > 1
+                  ? `${confirmedSegments.length} segments · `
+                  : `${confirmedSegments[0]?.points?.length ?? 0} vertices · `}
+                <b>~{polygonLengthM} m</b> total
               </span>
             </>
           ) : drawMode ? (
@@ -432,7 +482,10 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
 
           {canOpenDraft && (
             <button
-              onClick={() => onConfirm({ ...marker, label, polygon: drawnPoints, lengthM: polygonLengthM })}
+              onClick={() => {
+                const polygons = confirmedSegments.map(s => s.points);
+                onConfirm({ ...marker, label, polygon: polygons[0] || [], polygons, lengthM: polygonLengthM });
+              }}
               style={{
                 padding: "10px 18px", borderRadius: 12,
                 border: "none", background: "#16a34a", color: "#fff",

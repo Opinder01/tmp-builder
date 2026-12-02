@@ -478,7 +478,19 @@ Defaults if unclear: speedKmh=50, lanesAffected="right", laneCount=1 (use 2 for 
     const A       = A_SPACING[spd] || A_SPACING[50];
     const B       = B_BUFFER[spd]  || B_BUFFER[50];
     const LM      = LM_TAPER[spd]  || LM_TAPER[50];
-    const workLen = (workArea?.lengthM > 0) ? Math.round(workArea.lengthM) : 30;
+    // workLen: use lengthM if provided, else derive from polygons[] bounding box, else default
+    let workLen = (workArea?.lengthM > 0) ? Math.round(workArea.lengthM) : 0;
+    if (workLen === 0 && Array.isArray(workArea?.polygons) && workArea.polygons.length > 0) {
+      const allPts = workArea.polygons.flat();
+      if (allPts.length >= 2) {
+        const pLats = allPts.map(p => p.lat), pLngs = allPts.map(p => p.lng);
+        const midLat = (Math.max(...pLats) + Math.min(...pLats)) / 2;
+        const latSpanM = (Math.max(...pLats) - Math.min(...pLats)) * 111320;
+        const lngSpanM = (Math.max(...pLngs) - Math.min(...pLngs)) * 111320 * Math.cos(midLat * Math.PI / 180);
+        workLen = Math.max(1, Math.round(Math.max(latSpanM, lngSpanM)));
+      }
+    }
+    if (workLen === 0) workLen = 30;
     const isBrief = parsed.workDuration === "brief";
     // Multilane: use laneCount from NL parse (reliable) rather than a regex on lanesAffected
     // Overpass laneCount takes precedence over NL parse
