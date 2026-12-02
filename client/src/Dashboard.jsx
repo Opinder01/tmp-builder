@@ -899,7 +899,7 @@ export default function Dashboard() {
 
                   // Save layout for editor
                   localStorage.setItem("tmp_new_location", JSON.stringify(aiWorkArea));
-                  localStorage.setItem("tmp_ai_layout", JSON.stringify({ layout }));
+                  localStorage.setItem("tmp_ai_layout", JSON.stringify({ layout, timestamp: Date.now() }));
 
                   // Navigate after a brief pause to show completion
                   setTimeout(() => {

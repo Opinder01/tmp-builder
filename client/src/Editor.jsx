@@ -2535,38 +2535,41 @@ useEffect(() => {
   const [placedSigns, setPlacedSigns] = useState([]);
   const [signHoveredId, setSignHoveredId] = useState(null);
 
-  /* ================= AI layout loader (legacy ?ai=1) ================= */
+  /* ================= AI layout loader (?ai=1) ================= */
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get("ai") !== "1") return;
     const raw = localStorage.getItem("tmp_ai_layout");
+    // Always clear — fresh generation only, never load stale sessions
+    localStorage.removeItem("tmp_ai_layout");
     if (!raw) return;
     try {
-      const { layout } = JSON.parse(raw);
-      applyAiLayout(layout);
-      localStorage.removeItem("tmp_ai_layout");
+      const parsed = JSON.parse(raw);
+      // Reject data older than 10 minutes (stale session guard)
+      if (parsed.timestamp && Date.now() - parsed.timestamp > 10 * 60 * 1000) {
+        console.warn("[AI layout] Stale layout rejected (>10 min old)");
+        return;
+      }
+      applyAiLayout(parsed.layout);
     } catch (e) {
       console.warn("[AI layout] Failed to apply:", e);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ================= AI wizard setup (from ?ai=setup) ================= */
-  const [aiSetup, setAiSetup]       = useState(null);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiGenError, setAiGenError] = useState("");
-  const [aiDismissed, setAiDismissed] = useState(false);
-  // Follow-up questions answered by user before generation
-  const [aiAnswers, setAiAnswers] = useState({ flaggers: null, duration: null });
+  /* ================= AI wizard setup (legacy ?ai=setup — retired) ======== */
+  // Old path retired — new pipeline uses ?ai=1 with pre-generated layout from Dashboard
+  // Clear any stale old-wizard data so it cannot auto-load
+  const [aiSetup]       = useState(null);
+  const [aiGenerating]  = useState(false);
+  const [aiGenError]    = useState("");
+  const [aiDismissed]   = useState(true);
+  const [aiAnswers]     = useState({ flaggers: null, duration: null });
   const [aiMeasurements, setAiMeasurements] = useState([]);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get("ai") !== "setup") return;
-    const raw = localStorage.getItem("tmp_ai_setup");
-    if (!raw) return;
-    try { setAiSetup(JSON.parse(raw)); } catch {}
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Clean up any stale legacy data from old wizard sessions
+    localStorage.removeItem("tmp_ai_setup");
   }, []);
 
   function applyAiLayout(layout) {
