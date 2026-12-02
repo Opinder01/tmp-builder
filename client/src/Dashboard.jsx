@@ -518,7 +518,17 @@ export default function Dashboard() {
               return (
                 <button
                   key={item.key}
-                  onClick={() => setActive(item.key)}
+                  onClick={() => {
+                    setActive(item.key);
+                    // Reset AI wizard to Step 1 whenever the user navigates to it
+                    if (item.key === "ai") {
+                      setAiStep(1);
+                      setAiWorkArea(null);
+                      setAiRoadInfo(null);
+                      setAiCommand("");
+                      setAiError("");
+                    }
+                  }}
                   style={{
                     width: "100%", textAlign: "left", border: "none",
                     display: "flex", alignItems: "center", gap: 10,
@@ -591,7 +601,7 @@ export default function Dashboard() {
 
                 {/* AI card */}
                 <div
-                  onClick={() => setActive("ai")}
+                  onClick={() => { setActive("ai"); setAiStep(1); setAiWorkArea(null); setAiRoadInfo(null); setAiCommand(""); setAiError(""); }}
                   style={{
                     background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
                     borderRadius: 10, padding: "24px 28px", cursor: "pointer",
@@ -854,10 +864,19 @@ export default function Dashboard() {
 
             /* ── STEP 2: Natural Language Command ── */
             if (aiStep === 2) {
+              // Safety: if no work area set (shouldn't happen in normal flow), send back
+              if (!aiWorkArea?.lat || !aiWorkArea?.lng) {
+                setAiStep(1);
+                return null;
+              }
               const canGenerate = aiCommand.trim().length >= 10;
 
               async function handleGenerate() {
                 if (!canGenerate) return;
+                if (!aiWorkArea?.lat || !aiWorkArea?.lng) {
+                  setAiError("No work area selected. Please go back to Step 1 and drop a pin on the map.");
+                  return;
+                }
                 setAiError("");
                 setAiStep(3);
                 setAiPipelineStage(0);
