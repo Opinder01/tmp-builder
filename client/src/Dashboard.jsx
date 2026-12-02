@@ -249,8 +249,7 @@ export default function Dashboard() {
 
   /* ── AI Wizard state ── */
   const [aiStep, setAiStep]       = useState(1);
-  const [geometryMode, setGeometryMode] = useState(true);
-  const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, address, speedLimit }
+  const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, label, polygon, lengthM }
   const [aiCommand, setAiCommand]   = useState("");   // natural language command
   const [aiCompany, setAiCompany]   = useState(user?.companyName || "");
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -258,6 +257,10 @@ export default function Dashboard() {
   const [aiPipelineStage, setAiPipelineStage] = useState(0); // 0-7
   const [aiRoadInfo, setAiRoadInfo]           = useState(null); // from detect-road
   const [aiRoadLoading, setAiRoadLoading]     = useState(false);
+  // User-editable road details (pre-filled from detect-road, editable in Step 2)
+  const [aiSpeedKmh, setAiSpeedKmh]     = useState("");
+  const [aiLaneCount, setAiLaneCount]   = useState("2");
+  const [aiIsOneWay, setAiIsOneWay]     = useState(false);
 
   /* sync ?tab= query param */
   useEffect(() => {
@@ -528,6 +531,7 @@ export default function Dashboard() {
                       setAiRoadInfo(null);
                       setAiCommand("");
                       setAiError("");
+                      setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false);
                     }
                   }}
                   style={{
@@ -602,7 +606,7 @@ export default function Dashboard() {
 
                 {/* AI card */}
                 <div
-                  onClick={() => { setActive("ai"); setAiStep(1); setAiWorkArea(null); setAiRoadInfo(null); setAiCommand(""); setAiError(""); }}
+                  onClick={() => { setActive("ai"); setAiStep(1); setAiWorkArea(null); setAiRoadInfo(null); setAiCommand(""); setAiError(""); setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false); }}
                   style={{
                     background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
                     borderRadius: 10, padding: "24px 28px", cursor: "pointer",
@@ -827,25 +831,17 @@ export default function Dashboard() {
 
                 <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
                   <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
-                  Mark Your Work Area
+                  Draw Your Work Area
                 </h1>
                 <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
-                  {geometryMode ? "Search for the site, draw its boundary and confirm the direction of travel." : "Search for the site and drop a pin to start the existing sign-generation wizard."}
+                  Search for the address, then draw the boundary of your work area on the map. The AI will read the road speed, type, and lane count automatically.
                 </p>
-                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
-                  <label style={{display:"block",padding:12}}>Draft type <select value={geometryMode?"geometry":"signs"} onChange={e=>setGeometryMode(e.target.value==="geometry")}>
-                    <option value="geometry">Work geometry draft</option><option value="signs">Experimental sign layout</option>
-                  </select></label>
-                  <GoogleMapPicker key={geometryMode?"geometry":"signs"} geometryMode={geometryMode}
+                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", padding: 12 }}>
+                  <GoogleMapPicker key="draw" autoDrawMode={true}
                     onConfirm={async (location) => {
-                      if (geometryMode) {
-                        const {lat,lng,label,geometry,speedKmh} = location;
-                        localStorage.setItem("tmp_new_location", JSON.stringify({lat,lng,label}));
-                        nav("/editor", {state:{workGeometry:{...geometry,speedKmh}}});
-                        return;
-                      }
                       setAiWorkArea(location);
                       setAiRoadInfo(null);
+                      setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false);
                       setAiRoadLoading(true);
                       setAiStep(2);
                       // Auto-detect road info from Overpass API
@@ -861,8 +857,16 @@ export default function Dashboard() {
                             radiusM: Math.max((location.lengthM || 50) + 150, 250),
                           }),
                         });
-                        if (r.ok) { const result = await r.json(); if (result.status !== "unresolved") setAiRoadInfo(result); }
-                      } catch (_) { /* silently ignore */ }
+                        if (r.ok) {
+                          const result = await r.json();
+                          if (result.status !== "unresolved") {
+                            setAiRoadInfo(result);
+                            setAiSpeedKmh(String(result.speedKmh || ""));
+                            setAiLaneCount(String(result.laneCount || "2"));
+                            setAiIsOneWay(result.isOneWay || false);
+                          }
+                        }
+                      } catch (_) { /* silently ignore — user fills in Step 2 */ }
                       finally { setAiRoadLoading(false); }
                     }}
                     confirmLabel="Confirm Work Area →"
@@ -879,7 +883,8 @@ export default function Dashboard() {
                 setAiStep(1);
                 return null;
               }
-              const canGenerate = aiCommand.trim().length >= 10 && !!aiRoadInfo && !aiRoadLoading;
+              const speedNum = parseInt(aiSpeedKmh);
+              const canGenerate = aiCommand.trim().length >= 10 && speedNum >= 20 && speedNum <= 130 && !aiRoadLoading;
 
               async function handleGenerate() {
                 if (!canGenerate) return;
@@ -916,7 +921,12 @@ export default function Dashboard() {
                       workArea: aiWorkArea,
                       command: aiCommand,
                       planInfo: { companyName: aiCompany },
-                      roadInfo: aiRoadInfo || null,
+                      roadInfo: {
+                        ...(aiRoadInfo || {}),
+                        speedKmh: parseInt(aiSpeedKmh) || aiRoadInfo?.speedKmh || 50,
+                        laneCount: parseInt(aiLaneCount) || aiRoadInfo?.laneCount || 2,
+                        isOneWay: aiIsOneWay,
+                      },
                     }),
                   });
                   const layout = await res.json();
@@ -958,34 +968,85 @@ export default function Dashboard() {
                     Tell us about your project in plain English. AI will read the TMM 2020 rules, calculate sign spacing, and place everything on the map.
                   </p>
 
-                  {/* Location + detected road info chips */}
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
-                    {aiWorkArea && (
-                      <div style={{
-                        display: "inline-flex", alignItems: "center", gap: 6,
-                        background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 20,
-                        padding: "6px 14px", fontSize: 13, color: "#5b21b6", fontWeight: 500,
-                      }}>
-                        <MapPin size={13} /> {aiWorkArea.label || aiWorkArea.address || "Work area selected"}
+                  {/* Location chip */}
+                  {aiWorkArea && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 20,
+                      background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 20,
+                      padding: "6px 14px", fontSize: 13, color: "#5b21b6", fontWeight: 500, width: "fit-content",
+                    }}>
+                      <MapPin size={13} /> {aiWorkArea.label || "Work area selected"}
+                      {aiWorkArea.lengthM ? ` · ~${aiWorkArea.lengthM} m` : ""}
+                    </div>
+                  )}
+
+                  {/* Road details — auto-detected, user-editable */}
+                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 20 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                      <label style={{ ...lbl, fontSize: 14, margin: 0 }}>Road Details</label>
+                      {aiRoadLoading && <span style={{ fontSize: 13, color: C.muted }}>⟳ Detecting road…</span>}
+                      {!aiRoadLoading && aiRoadInfo && (
+                        <span style={{ fontSize: 13, color: "#16a34a" }}>
+                          ✓ auto-detected{aiRoadInfo.roadName ? ` · ${aiRoadInfo.roadName}` : ""}
+                          {aiRoadInfo.sideStreets?.length > 0 ? ` · ${aiRoadInfo.sideStreets.length} intersection${aiRoadInfo.sideStreets.length > 1 ? "s" : ""}` : ""}
+                        </span>
+                      )}
+                      {!aiRoadLoading && !aiRoadInfo && (
+                        <span style={{ fontSize: 13, color: "#b45309" }}>⚠ not detected — please fill in below</span>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+                      {/* Speed */}
+                      <div>
+                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Posted Speed (km/h)</label>
+                        <input
+                          type="number" min="20" max="120" step="10"
+                          value={aiSpeedKmh}
+                          onChange={e => setAiSpeedKmh(e.target.value)}
+                          placeholder="e.g. 50"
+                          style={{ ...fld(), width: 110 }}
+                        />
                       </div>
-                    )}
-                    {aiRoadLoading && (
-                      <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f8fafc", border:`1px solid ${C.border}`, borderRadius:20, padding:"6px 14px", fontSize:13, color:C.muted }}>
-                        <span style={{ animation:"spin 1s linear infinite", display:"inline-block" }}>⟳</span> Detecting road…
+                      {/* Lane count */}
+                      <div>
+                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Lanes on road</label>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          {["1", "2", "3+"].map(n => {
+                            const val = n === "3+" ? "3" : n;
+                            const active = n === "3+" ? parseInt(aiLaneCount) >= 3 : aiLaneCount === n;
+                            return (
+                              <button key={n} type="button"
+                                onClick={() => setAiLaneCount(val)}
+                                style={{
+                                  padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                                  border: `2px solid ${active ? "#7c3aed" : "#e2e8f0"}`,
+                                  background: active ? "#f3f0ff" : "#f8fafc",
+                                  color: active ? "#7c3aed" : "#64748b",
+                                  cursor: "pointer", fontFamily: "inherit",
+                                }}
+                              >{n}</button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    )}
-                    {!aiRoadLoading && !aiRoadInfo && <span>Road lookup unresolved. Return to Work Area to trace a geometry draft.</span>}
-                    {aiRoadInfo && !aiRoadLoading && (
-                      <>
-                        <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f0fdf4", border:"1px solid #86efac", borderRadius:20, padding:"6px 14px", fontSize:13, color:"#166534", fontWeight:600 }}>
-                          🚦 {aiRoadInfo.speedKmh} km/h detected
+                      {/* One-way */}
+                      <div>
+                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Traffic direction</label>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          {[{ v: false, l: "Two-way" }, { v: true, l: "One-way" }].map(({ v, l }) => (
+                            <button key={l} type="button"
+                              onClick={() => setAiIsOneWay(v)}
+                              style={{
+                                padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                                border: `2px solid ${aiIsOneWay === v ? "#7c3aed" : "#e2e8f0"}`,
+                                background: aiIsOneWay === v ? "#f3f0ff" : "#f8fafc",
+                                color: aiIsOneWay === v ? "#7c3aed" : "#64748b",
+                                cursor: "pointer", fontFamily: "inherit",
+                              }}
+                            >{l}</button>
+                          ))}
                         </div>
-                        <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f0fdf4", border:"1px solid #86efac", borderRadius:20, padding:"6px 14px", fontSize:13, color:"#166534", fontWeight:500 }}>
-                          🛣️ {aiRoadInfo.roadName}
-                          {aiRoadInfo.sideStreets?.length > 0 && ` · ${aiRoadInfo.sideStreets.length} intersection${aiRoadInfo.sideStreets.length > 1 ? "s" : ""} detected`}
-                        </div>
-                      </>
-                    )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Command textarea */}
@@ -993,14 +1054,14 @@ export default function Dashboard() {
                     <label style={{ ...lbl, fontSize: 14, marginBottom: 10 }}>Your instruction</label>
                     <textarea
                       rows={4}
-                      placeholder={'e.g. "Close the right lane on Highway 1 for utility work. Speed 60 km/h, 2 days, flaggers required. Traffic flows eastbound."'}
+                      placeholder={'e.g. "Close the right lane for water main repair. Work duration 2 days, flaggers required. Traffic flows eastbound."'}
                       value={aiCommand}
                       onChange={e => setAiCommand(e.target.value)}
                       style={{ ...fld(), resize: "vertical", lineHeight: 1.7, fontSize: 15, padding: "14px 16px" }}
                       autoFocus
                     />
                     <div style={{ marginTop: 6, fontSize: 12, color: C.muted }}>
-                      Include: speed limit, lane affected (left/right), traffic direction, work type, duration, flaggers needed.
+                      Include: lane affected (left/right), work type, duration, flaggers needed. Speed and lane count are set above.
                     </div>
                   </div>
 
@@ -1014,6 +1075,12 @@ export default function Dashboard() {
                       style={{ ...fld(), maxWidth: 360 }}
                     />
                   </div>
+
+                  {!canGenerate && !aiRoadLoading && parseInt(aiSpeedKmh) < 20 && (
+                    <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "10px 14px", marginBottom: 12, fontSize: 13, color: "#92400e" }}>
+                      ⚠ Enter the posted speed limit above to enable generation.
+                    </div>
+                  )}
 
                   {aiError && (
                     <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "12px 16px", marginBottom: 16, fontSize: 13, color: "#b91c1c" }}>

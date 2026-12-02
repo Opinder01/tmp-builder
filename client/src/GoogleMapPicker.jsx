@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GoogleMap, Marker, Polygon, useLoadScript } from "@react-google-maps/api";
 
-import WorkGeometryControls, { WorkGeometryOverlay } from "./WorkGeometryControls";
-
-export default function GoogleMapPicker({ geometryMode = false, onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a" }) {
+export default function GoogleMapPicker({ onConfirm, confirmLabel = "Confirm Location", confirmColor = "#0f172a", autoDrawMode = false }) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   const libraries = useMemo(() => ["places", "geometry"], []);
   const { isLoaded, loadError } = useLoadScript({
@@ -12,9 +10,6 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
     libraries,
   });
 
-  const [polygon, setPolygon] = useState([]);
-  const [road, setRoad] = useState([]);
-  const [mode, setMode] = useState("polygon");
   const [map, setMap] = useState(null);
   const mapRef = useRef(null);
 
@@ -44,6 +39,14 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
       console.error("Failed to load Places library:", err);
     });
   }, [isLoaded]);
+
+  // Auto-enter draw mode on mount when caller requests it
+  useEffect(() => {
+    if (autoDrawMode && isLoaded && !drawMode && !geometryConfirmed) {
+      setDrawMode(true);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoDrawMode, isLoaded]);
 
   const fetchSuggestions = useCallback(async (input) => {
     if (!input || input.length < 2 || !placesLib) { setSuggestions([]); return; }
@@ -86,17 +89,13 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
   const onMapClick = useCallback((e) => {
     const lat = e.latLng.lat();
     const lng = e.latLng.lng();
-    if (geometryMode) {
-      (mode === "polygon" ? setPolygon : setRoad)(points => [...points, { lat, lng }]);
-      return;
-    }
     if (drawMode && !geometryConfirmed) {
       setDrawnPoints(prev => [...prev, { lat, lng }]);
     } else if (!drawMode) {
       setMarker({ lat, lng });
       setLabel("Pinned location");
     }
-  }, [geometryMode, mode, drawMode, geometryConfirmed]);
+  }, [drawMode, geometryConfirmed]);
 
   // ── Activate pencil draw mode ──
   function startDrawing() {
@@ -228,8 +227,8 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
         )}
       </div>
 
-      {/* ── Mode Toolbar (pin / draw — hidden in geometry mode) ── */}
-      {!geometryMode && <div style={{
+      {/* ── Mode Toolbar ── */}
+      <div style={{
         display: "flex", alignItems: "center", gap: 8,
         marginBottom: 10, flexWrap: "wrap",
       }}>
@@ -324,7 +323,7 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
             {drawnPoints.length < 3 ? " (need 3+)" : " — ready to confirm"}
           </span>
         )}
-      </div>}
+      </div>
 
       {/* ── Draw mode instruction banner ── */}
       {drawMode && !geometryConfirmed && (
@@ -354,83 +353,61 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
           onClick={onMapClick}
           options={{
             streetViewControl: false,
-            mapTypeControl: geometryMode,
+            mapTypeControl: false,
             fullscreenControl: false,
             draggableCursor: drawMode && !geometryConfirmed ? "crosshair" : undefined,
           }}
         >
-          {geometryMode ? (
-            <>
-              {marker && <Marker position={marker} />}
-              <WorkGeometryOverlay polygon={polygon} road={road} />
-              {[polygon[0], road[0]].filter(Boolean).map((p, i) => (
-                <Marker key={i} position={p} clickable={false} />
-              ))}
-            </>
-          ) : (
-            <>
-              {marker && !drawMode && <Marker position={marker} />}
+          {marker && !drawMode && <Marker position={marker} />}
 
-              {/* Confirmed segments in green */}
-              {confirmedSegments.map((seg, i) => (
-                <Polygon
-                  key={`seg_${i}`}
-                  paths={seg.points}
-                  options={{
-                    fillColor: "#16a34a", fillOpacity: 0.18,
-                    strokeColor: "#16a34a", strokeOpacity: 0.9, strokeWeight: 2,
-                  }}
-                />
-              ))}
+          {/* Confirmed segments in green */}
+          {confirmedSegments.map((seg, i) => (
+            <Polygon
+              key={`seg_${i}`}
+              paths={seg.points}
+              options={{
+                fillColor: "#16a34a", fillOpacity: 0.18,
+                strokeColor: "#16a34a", strokeOpacity: 0.9, strokeWeight: 2,
+              }}
+            />
+          ))}
 
-              {/* Current in-progress polygon */}
-              {drawnPoints.length >= 2 && (
-                <Polygon
-                  paths={drawnPoints}
-                  options={{
-                    fillColor: "#7c3aed",
-                    fillOpacity: 0.15,
-                    strokeColor: "#7c3aed",
-                    strokeOpacity: 0.9,
-                    strokeWeight: 2,
-                  }}
-                />
-              )}
+          {/* Current in-progress polygon */}
+          {drawnPoints.length >= 2 && (
+            <Polygon
+              paths={drawnPoints}
+              options={{
+                fillColor: "#7c3aed", fillOpacity: 0.15,
+                strokeColor: "#7c3aed", strokeOpacity: 0.9, strokeWeight: 2,
+              }}
+            />
+          )}
 
-              {drawMode && drawnPoints.map((pt, i) => (
-                <Marker
-                  key={i}
-                  position={pt}
-                  icon={{
-                    path: window.google.maps.SymbolPath.CIRCLE,
-                    scale: 6,
-                    fillColor: "#7c3aed",
-                    fillOpacity: 1,
-                    strokeColor: "#fff",
-                    strokeWeight: 2,
-                  }}
-                />
-              ))}
+          {drawMode && drawnPoints.map((pt, i) => (
+            <Marker
+              key={i}
+              position={pt}
+              icon={{
+                path: window.google.maps.SymbolPath.CIRCLE,
+                scale: 6, fillColor: "#7c3aed", fillOpacity: 1,
+                strokeColor: "#fff", strokeWeight: 2,
+              }}
+            />
+          ))}
 
-              {geometryConfirmed && marker && (
-                <Marker
-                  position={marker}
-                  icon={{
-                    path: window.google.maps.SymbolPath.CIRCLE,
-                    scale: 8,
-                    fillColor: "#16a34a",
-                    fillOpacity: 1,
-                    strokeColor: "#fff",
-                    strokeWeight: 2,
-                  }}
-                />
-              )}
-            </>
+          {geometryConfirmed && marker && (
+            <Marker
+              position={marker}
+              icon={{
+                path: window.google.maps.SymbolPath.CIRCLE,
+                scale: 8, fillColor: "#16a34a", fillOpacity: 1,
+                strokeColor: "#fff", strokeWeight: 2,
+              }}
+            />
           )}
         </GoogleMap>
       </div>
 
-      {geometryMode ? <WorkGeometryControls {...{ polygon, setPolygon, road, setRoad, mode, setMode, onConfirm, label }} /> :
       <div style={{
         display: "flex", justifyContent: "space-between",
         gap: 12, marginTop: 12, alignItems: "center", flexWrap: "wrap",
@@ -488,13 +465,13 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
               }}
               style={{
                 padding: "10px 18px", borderRadius: 12,
-                border: "none", background: "#16a34a", color: "#fff",
+                border: "none", background: confirmColor, color: "#fff",
                 fontWeight: 800, cursor: "pointer", fontSize: 14,
                 fontFamily: "inherit", height: 44, minWidth: 160,
-                boxShadow: "0 2px 8px rgba(22,163,74,0.3)",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
               }}
             >
-              Open Draft →
+              {confirmLabel}
             </button>
           )}
 
@@ -527,7 +504,7 @@ export default function GoogleMapPicker({ geometryMode = false, onConfirm, confi
             </button>
           )}
         </div>
-      </div>}
+      </div>
     </div>
   );
 }
