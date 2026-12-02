@@ -249,6 +249,7 @@ export default function Dashboard() {
 
   /* ── AI Wizard state ── */
   const [aiStep, setAiStep]       = useState(1);
+  const [geometryMode, setGeometryMode] = useState(true);
   const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, address, speedLimit }
   const [aiCommand, setAiCommand]   = useState("");   // natural language command
   const [aiCompany, setAiCompany]   = useState(user?.companyName || "");
@@ -829,11 +830,20 @@ export default function Dashboard() {
                   Mark Your Work Area
                 </h1>
                 <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
-                  Search the address where work will take place and drop a pin on the road. AI will detect the speed limit and nearby intersections.
+                  {geometryMode ? "Search for the site, draw its boundary and confirm the direction of travel." : "Search for the site and drop a pin to start the existing sign-generation wizard."}
                 </p>
                 <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
-                  <GoogleMapPicker
+                  <label style={{display:"block",padding:12}}>Draft type <select value={geometryMode?"geometry":"signs"} onChange={e=>setGeometryMode(e.target.value==="geometry")}>
+                    <option value="geometry">Work geometry draft</option><option value="signs">Experimental sign layout</option>
+                  </select></label>
+                  <GoogleMapPicker key={geometryMode?"geometry":"signs"} geometryMode={geometryMode}
                     onConfirm={async (location) => {
+                      if (geometryMode) {
+                        const {lat,lng,label,geometry,speedKmh} = location;
+                        localStorage.setItem("tmp_new_location", JSON.stringify({lat,lng,label}));
+                        nav("/editor", {state:{workGeometry:{...geometry,speedKmh}}});
+                        return;
+                      }
                       setAiWorkArea(location);
                       setAiRoadInfo(null);
                       setAiRoadLoading(true);
@@ -851,7 +861,7 @@ export default function Dashboard() {
                             radiusM: Math.max((location.lengthM || 50) + 150, 250),
                           }),
                         });
-                        if (r.ok) setAiRoadInfo(await r.json());
+                        if (r.ok) { const result = await r.json(); if (result.status !== "unresolved") setAiRoadInfo(result); }
                       } catch (_) { /* silently ignore */ }
                       finally { setAiRoadLoading(false); }
                     }}
@@ -869,7 +879,7 @@ export default function Dashboard() {
                 setAiStep(1);
                 return null;
               }
-              const canGenerate = aiCommand.trim().length >= 10;
+              const canGenerate = aiCommand.trim().length >= 10 && !!aiRoadInfo && !aiRoadLoading;
 
               async function handleGenerate() {
                 if (!canGenerate) return;
@@ -964,6 +974,7 @@ export default function Dashboard() {
                         <span style={{ animation:"spin 1s linear infinite", display:"inline-block" }}>⟳</span> Detecting road…
                       </div>
                     )}
+                    {!aiRoadLoading && !aiRoadInfo && <span>Road lookup unresolved. Return to Work Area to trace a geometry draft.</span>}
                     {aiRoadInfo && !aiRoadLoading && (
                       <>
                         <div style={{ display:"inline-flex", alignItems:"center", gap:6, background:"#f0fdf4", border:"1px solid #86efac", borderRadius:20, padding:"6px 14px", fontSize:13, color:"#166534", fontWeight:600 }}>

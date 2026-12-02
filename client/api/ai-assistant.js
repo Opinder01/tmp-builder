@@ -326,26 +326,36 @@ out body;>;out skel qt;`;
         method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: `data=${encodeURIComponent(query)}`,
       });
+      if (!r.ok) throw new Error("Road lookup unavailable");
       ovData = await r.json();
+      if (!Array.isArray(ovData?.elements)) throw new Error("Invalid road response");
     } catch (e) {
-      return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+      return json(res, 200, { status:"unresolved", path:[] });
     }
 
     const ways = ovData.elements.filter(e => e.type==="way");
     const nodeMap = {};
     ovData.elements.filter(e => e.type==="node").forEach(n => { nodeMap[n.id]=n; });
 
-    if (!ways.length) return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+    if (!ways.length) return json(res, 200, { status:"unresolved", path:[] });
 
-    const HW_RANK = { motorway:7, trunk:6, primary:5, secondary:4, tertiary:3, unclassified:2, residential:1, service:0, living_street:0 };
-    const scored = ways.map(w => {
-      const nodes = (w.nodes||[]).map(id=>nodeMap[id]).filter(Boolean);
-      const minDist = nodes.length ? Math.min(...nodes.map(n=>haversineM(lat,lng,n.lat,n.lon))) : 999999;
-      return { way:w, rank:HW_RANK[w.tags?.highway]??0, minDist };
-    }).sort((a,b)=>b.rank-a.rank||a.minDist-b.minDist);
+    const longitudeScale = Math.cos(lat * Math.PI / 180);
+    const scored = ways.map(way => {
+      const nodes = (way.nodes || []).map(id => nodeMap[id]);
+      let minDist = Infinity;
+      for (let i = 1; i < nodes.length; i++) {
+        const a = nodes[i - 1], b = nodes[i];
+        if (!a || !b) continue;
+        const x = (a.lon - lng) * longitudeScale, y = a.lat - lat;
+        const dx = (b.lon - a.lon) * longitudeScale, dy = b.lat - a.lat;
+        const t = Math.min(1, Math.max(0, -(x*dx+y*dy)/(dx*dx+dy*dy || 1)));
+        minDist = Math.min(minDist, Math.hypot(x+t*dx, y+t*dy));
+      }
+      return {way,minDist};
+    }).filter(row => Number.isFinite(row.minDist)).sort((a,b) => a.minDist-b.minDist);
 
     const mainWay = scored[0]?.way;
-    if (!mainWay) return json(res, 200, { speedKmh:50, bearing:0, roadName:"Unknown", roadType:"residential", sideStreets:[] });
+    if (!mainWay) return json(res, 200, { status:"unresolved", path:[] });
 
     const hwType = mainWay.tags?.highway||"residential";
     let speedKmh = { residential:50, living_street:30, unclassified:50, tertiary:50, secondary:60, primary:60, trunk:80, motorway:110 }[hwType]||50;
@@ -394,7 +404,9 @@ out body;>;out skel qt;`;
       }
     }
 
-    return json(res, 200, { speedKmh, bearing:Math.round(bearing), roadName, roadType:hwType, sideStreets });
+    if (mainNodes.length < 2 || mainNodes.length !== mainWay.nodes.length) return json(res, 200, {status:"unresolved",path:[]});
+    return json(res, 200, { speedKmh, bearing:Math.round(bearing), roadName, roadType:hwType, sideStreets,
+      path: mainNodes.map(n => ({lat:n.lat,lng:n.lon})) });
   }
 
   // ── Route: Generate TMP layout ─────────────────────────────────────────────
