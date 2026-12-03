@@ -21,8 +21,6 @@ import {
   Phone,
   Mail,
   Download,
-  Sparkles,
-  MapPin,
   Gauge,
   Layers,
   Sun,
@@ -247,20 +245,6 @@ export default function Dashboard() {
   const [renameDraft, setRenameDraft]     = useState("");
   const profileRef = useRef(null);
 
-  /* ── AI Wizard state ── */
-  const [aiStep, setAiStep]       = useState(1);
-  const [aiWorkArea, setAiWorkArea] = useState(null); // { lat, lng, label, polygon, lengthM }
-  const [aiCommand, setAiCommand]   = useState("");   // natural language command
-  const [aiCompany, setAiCompany]   = useState(user?.companyName || "");
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError]           = useState("");
-  const [aiPipelineStage, setAiPipelineStage] = useState(0); // 0-7
-  const [aiRoadInfo, setAiRoadInfo]           = useState(null); // from detect-road
-  const [aiRoadLoading, setAiRoadLoading]     = useState(false);
-  // User-editable road details (pre-filled from detect-road, editable in Step 2)
-  const [aiSpeedKmh, setAiSpeedKmh]     = useState("");
-  const [aiLaneCount, setAiLaneCount]   = useState("2");
-  const [aiIsOneWay, setAiIsOneWay]     = useState(false);
 
   /* sync ?tab= query param */
   useEffect(() => {
@@ -420,7 +404,6 @@ export default function Dashboard() {
 
   const navItems = [
     { key: "home",     label: "Dashboard",    icon: <LayoutDashboard size={16} /> },
-    { key: "ai",       label: "Create with AI", icon: <Sparkles size={16} />, highlight: true },
     { key: "new",      label: "New TMP",      icon: <FilePlus2 size={16} /> },
     { key: "open",     label: "My Plans",     icon: <FolderOpen size={16} /> },
     { key: "settings", label: "Settings",     icon: <Settings size={16} /> },
@@ -525,14 +508,6 @@ export default function Dashboard() {
                   onClick={() => {
                     setActive(item.key);
                     // Reset AI wizard to Step 1 whenever the user navigates to it
-                    if (item.key === "ai") {
-                      setAiStep(1);
-                      setAiWorkArea(null);
-                      setAiRoadInfo(null);
-                      setAiCommand("");
-                      setAiError("");
-                      setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false);
-                    }
                   }}
                   style={{
                     width: "100%", textAlign: "left", border: "none",
@@ -601,44 +576,8 @@ export default function Dashboard() {
                 Create and manage your traffic management plans.
               </p>
 
-              {/* Action cards row */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 32 }}>
-
-                {/* AI card */}
-                <div
-                  onClick={() => { setActive("ai"); setAiStep(1); setAiWorkArea(null); setAiRoadInfo(null); setAiCommand(""); setAiError(""); setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false); }}
-                  style={{
-                    background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
-                    borderRadius: 10, padding: "24px 28px", cursor: "pointer",
-                    display: "flex", alignItems: "flex-start", gap: 16,
-                    boxShadow: "0 4px 20px rgba(124,58,237,0.25)",
-                    transition: "transform .15s, box-shadow .15s",
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 28px rgba(124,58,237,0.35)"; }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = "none"; e.currentTarget.style.boxShadow = "0 4px 20px rgba(124,58,237,0.25)"; }}
-                >
-                  <div style={{
-                    width: 44, height: 44, borderRadius: 8, background: "rgba(255,255,255,0.2)",
-                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                  }}>
-                    <Sparkles size={22} color="#fff" />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4, color: "#fff" }}>Create with AI</div>
-                    <div style={{ color: "rgba(255,255,255,0.8)", fontSize: 14, marginBottom: 16, lineHeight: 1.5 }}>
-                      Mark your work area and let AI generate a compliant TMP draft.
-                    </div>
-                    <span style={{
-                      display: "inline-flex", alignItems: "center", gap: 6,
-                      background: "rgba(255,255,255,0.2)", color: "#fff",
-                      borderRadius: 6, padding: "7px 14px", fontSize: 13, fontWeight: 600,
-                    }}>
-                      <Sparkles size={13} /> Try AI Wizard
-                    </span>
-                  </div>
-                </div>
-
-                {/* Manual card */}
+              {/* Action card */}
+              <div style={{ marginBottom: 32 }}>
                 <div style={{
                   background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
                   padding: "24px 28px", display: "flex", alignItems: "flex-start", gap: 16,
@@ -650,7 +589,7 @@ export default function Dashboard() {
                     <FilePlus2 size={22} color={C.primary} />
                   </div>
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>Create manually</div>
+                    <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>Create a new TMP</div>
                     <div style={{ color: C.muted, fontSize: 14, marginBottom: 16, lineHeight: 1.5 }}>
                       Start with a blank canvas and place signs, cones, and work areas yourself.
                     </div>
@@ -712,23 +651,6 @@ export default function Dashboard() {
                 Search an address or click on the map to drop a pin, then confirm the location to open the editor.
               </p>
 
-              {/* AI banner */}
-              <div style={{
-                display: "flex", alignItems: "center", gap: 14,
-                background: "linear-gradient(90deg,#7c3aed11 0%,#6d28d911 100%)",
-                border: "1px solid #7c3aed44", borderRadius: 10,
-                padding: "14px 18px", marginBottom: 20,
-              }}>
-                <span style={{ fontSize: 22 }}>✨</span>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#7c3aed" }}>Try AI-Assisted TMP</div>
-                  <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Let AI place signs automatically based on your work zone details.</div>
-                </div>
-                <Btn variant="outline" onClick={() => { setActive("ai"); setAiStep(1); }} style={{ borderColor: "#7c3aed", color: "#7c3aed", fontSize: 13 }}>
-                  <Sparkles size={14} /> Create with AI
-                </Btn>
-              </div>
-
               <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
                 <GoogleMapPicker
                   onConfirm={(location) => {
@@ -740,439 +662,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* ══ AI TMP WIZARD ══ */}
-          {active === "ai" && (() => {
-            const steps = ["Work Area", "Command", "Generating"];
 
-            /* Step progress bar */
-            function StepBar() {
-              return (
-                <div style={{ display: "flex", alignItems: "center", gap: 0, marginBottom: 32 }}>
-                  {steps.map((label, i) => {
-                    const idx = i + 1;
-                    const done = aiStep > idx;
-                    const cur  = aiStep === idx;
-                    return (
-                      <div key={i} style={{ display: "flex", alignItems: "center" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <div style={{
-                            width: 28, height: 28, borderRadius: "50%", fontSize: 13, fontWeight: 700,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            background: done ? "#7c3aed" : cur ? "#7c3aed" : C.border,
-                            color: done || cur ? "#fff" : C.muted,
-                          }}>{done ? "✓" : idx}</div>
-                          <span style={{ fontSize: 13, fontWeight: cur ? 700 : 500, color: cur ? "#7c3aed" : done ? C.text : C.muted }}>{label}</span>
-                        </div>
-                        {i < steps.length - 1 && (
-                          <div style={{ width: 48, height: 2, background: done ? "#7c3aed" : C.border, margin: "0 12px" }} />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            }
-
-            /* field style helper */
-            const fld = (extra = {}) => ({
-              width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`,
-              borderRadius: 8, padding: "10px 14px", fontSize: 14, fontFamily: "inherit",
-              color: C.text, outline: "none", background: C.white, ...extra,
-            });
-            const lbl = { fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 6, display: "block" };
-            const row = { marginBottom: 20 };
-
-            /* Nav buttons */
-            function WizardNav({ onBack, onNext, nextLabel = "Next", nextDisabled = false, nextColor = "#7c3aed" }) {
-              return (
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 32 }}>
-                  {onBack ? (
-                    <button onClick={onBack} style={{
-                      display: "flex", alignItems: "center", gap: 6, border: `1px solid ${C.border}`,
-                      background: C.white, borderRadius: 8, padding: "10px 20px", fontSize: 14,
-                      fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: C.text,
-                    }}>
-                      <ChevronLeft size={16} /> Back
-                    </button>
-                  ) : <div />}
-                  <button onClick={onNext} disabled={nextDisabled} style={{
-                    display: "flex", alignItems: "center", gap: 6,
-                    background: nextDisabled ? C.border : nextColor, color: "#fff",
-                    border: "none", borderRadius: 8, padding: "10px 24px", fontSize: 14,
-                    fontWeight: 700, cursor: nextDisabled ? "default" : "pointer", fontFamily: "inherit",
-                  }}>
-                    {nextLabel} <ChevronRight size={16} />
-                  </button>
-                </div>
-              );
-            }
-
-            /* ── STEP 1: Work Area ── */
-            if (aiStep === 1) return (
-              <div>
-                <StepBar />
-
-                {/* Work-in-progress notice */}
-                <div style={{
-                  display: "flex", alignItems: "flex-start", gap: 10,
-                  background: "#fffbeb", border: "1px solid #fcd34d",
-                  borderRadius: 10, padding: "12px 16px", marginBottom: 20,
-                }}>
-                  <span style={{ fontSize: 18, flexShrink: 0, marginTop: 1 }}>🚧</span>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#92400e", marginBottom: 2 }}>
-                      AI TMP Tool — Work in Progress
-                    </div>
-                    <div style={{ fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>
-                      We are actively improving this tool. Sign placements, spacing, and layout accuracy are still being refined. Please review all generated signs before submitting your TMP.
-                    </div>
-                  </div>
-                </div>
-
-                <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
-                  <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
-                  Draw Your Work Area
-                </h1>
-                <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
-                  Search for the address, then draw the boundary of your work area on the map. The AI will read the road speed, type, and lane count automatically.
-                </p>
-                <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", padding: 12 }}>
-                  <GoogleMapPicker key="draw" autoDrawMode={true}
-                    onConfirm={async (location) => {
-                      setAiWorkArea(location);
-                      setAiRoadInfo(null);
-                      setAiSpeedKmh(""); setAiLaneCount("2"); setAiIsOneWay(false);
-                      setAiRoadLoading(true);
-                      setAiStep(2);
-                      // Auto-detect road info from Overpass API
-                      try {
-                        const token = localStorage.getItem("sessionToken") || "";
-                        const r = await fetch("/api/ai-assistant", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-                          body: JSON.stringify({
-                            action: "detect-road",
-                            lat: location.lat,
-                            lng: location.lng,
-                            radiusM: Math.max((location.lengthM || 50) + 150, 250),
-                          }),
-                        });
-                        if (r.ok) {
-                          const result = await r.json();
-                          if (result.status !== "unresolved") {
-                            setAiRoadInfo(result);
-                            setAiSpeedKmh(String(result.speedKmh || ""));
-                            setAiLaneCount(String(result.laneCount || "2"));
-                            setAiIsOneWay(result.isOneWay || false);
-                          }
-                        }
-                      } catch (_) { /* silently ignore — user fills in Step 2 */ }
-                      finally { setAiRoadLoading(false); }
-                    }}
-                    confirmLabel="Confirm Work Area →"
-                    confirmColor="#7c3aed"
-                  />
-                </div>
-              </div>
-            );
-
-            /* ── STEP 2: Natural Language Command ── */
-            if (aiStep === 2) {
-              // Safety: if no work area set (shouldn't happen in normal flow), send back
-              if (!aiWorkArea?.lat || !aiWorkArea?.lng) {
-                setAiStep(1);
-                return null;
-              }
-              const speedNum = parseInt(aiSpeedKmh);
-              const canGenerate = aiCommand.trim().length >= 10 && speedNum >= 20 && speedNum <= 130 && !aiRoadLoading;
-
-              async function handleGenerate() {
-                if (!canGenerate) return;
-                if (!aiWorkArea?.lat || !aiWorkArea?.lng) {
-                  setAiError("No work area selected. Please go back to Step 1 and drop a pin on the map.");
-                  return;
-                }
-                setAiError("");
-                setAiStep(3);
-                setAiPipelineStage(0);
-                setAiGenerating(true);
-
-                // Animate pipeline stages while API runs
-                const STAGE_MS = [600, 700, 800, 700, 600, 500]; // ms per stage
-                let stageIdx = 0;
-                const advanceStage = () => {
-                  stageIdx++;
-                  setAiPipelineStage(stageIdx);
-                };
-                const timers = [];
-                let cumulativeMs = 0;
-                STAGE_MS.forEach((ms) => {
-                  cumulativeMs += ms;
-                  timers.push(setTimeout(advanceStage, cumulativeMs));
-                });
-
-                try {
-                  const token = localStorage.getItem("sessionToken") || "";
-                  const res = await fetch("/api/ai-assistant", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-                    body: JSON.stringify({
-                      action: "generate-tmp",
-                      workArea: aiWorkArea,
-                      command: aiCommand,
-                      planInfo: { companyName: aiCompany },
-                      roadInfo: {
-                        ...(aiRoadInfo || {}),
-                        speedKmh: parseInt(aiSpeedKmh) || aiRoadInfo?.speedKmh || 50,
-                        laneCount: parseInt(aiLaneCount) || aiRoadInfo?.laneCount || 2,
-                        isOneWay: aiIsOneWay,
-                      },
-                    }),
-                  });
-                  const layout = await res.json();
-                  if (!res.ok) throw new Error(layout.error || "Generation failed");
-
-                  // Complete remaining pipeline stages instantly
-                  timers.forEach(t => clearTimeout(t));
-                  setAiPipelineStage(7);
-
-                  // Save layout for editor
-                  localStorage.setItem("tmp_new_location", JSON.stringify(aiWorkArea));
-                  localStorage.setItem("tmp_ai_layout", JSON.stringify({ layout, timestamp: Date.now() }));
-
-                  // Navigate after a brief pause to show completion
-                  setTimeout(() => {
-                    setAiStep(1);
-                    setAiWorkArea(null);
-                    setAiCommand("");
-                    setAiGenerating(false);
-                    nav("/editor?ai=1");
-                  }, 900);
-
-                } catch (err) {
-                  timers.forEach(t => clearTimeout(t));
-                  setAiGenerating(false);
-                  setAiStep(2);
-                  setAiError(err.message || "Something went wrong. Please try again.");
-                }
-              }
-
-              return (
-                <div>
-                  <StepBar />
-                  <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>
-                    <Sparkles size={20} style={{ verticalAlign: "middle", color: "#7c3aed", marginRight: 8 }} />
-                    Describe Your Work
-                  </h1>
-                  <p style={{ color: C.muted, margin: "0 0 24px", fontSize: 14 }}>
-                    Tell us about your project in plain English. AI will read the TMM 2020 rules, calculate sign spacing, and place everything on the map.
-                  </p>
-
-                  {/* Location chip */}
-                  {aiWorkArea && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 20,
-                      background: "#f3f0ff", border: "1px solid #c4b5fd", borderRadius: 20,
-                      padding: "6px 14px", fontSize: 13, color: "#5b21b6", fontWeight: 500, width: "fit-content",
-                    }}>
-                      <MapPin size={13} /> {aiWorkArea.label || "Work area selected"}
-                      {aiWorkArea.lengthM ? ` · ~${aiWorkArea.lengthM} m` : ""}
-                    </div>
-                  )}
-
-                  {/* Road details — auto-detected, user-editable */}
-                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 20 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                      <label style={{ ...lbl, fontSize: 14, margin: 0 }}>Road Details</label>
-                      {aiRoadLoading && <span style={{ fontSize: 13, color: C.muted }}>⟳ Detecting road…</span>}
-                      {!aiRoadLoading && aiRoadInfo && (
-                        <span style={{ fontSize: 13, color: "#16a34a" }}>
-                          ✓ auto-detected{aiRoadInfo.roadName ? ` · ${aiRoadInfo.roadName}` : ""}
-                          {aiRoadInfo.sideStreets?.length > 0 ? ` · ${aiRoadInfo.sideStreets.length} intersection${aiRoadInfo.sideStreets.length > 1 ? "s" : ""}` : ""}
-                        </span>
-                      )}
-                      {!aiRoadLoading && !aiRoadInfo && (
-                        <span style={{ fontSize: 13, color: "#b45309" }}>⚠ not detected — please fill in below</span>
-                      )}
-                    </div>
-                    <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-                      {/* Speed */}
-                      <div>
-                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Posted Speed (km/h)</label>
-                        <input
-                          type="number" min="20" max="120" step="10"
-                          value={aiSpeedKmh}
-                          onChange={e => setAiSpeedKmh(e.target.value)}
-                          placeholder="e.g. 50"
-                          style={{ ...fld(), width: 110 }}
-                        />
-                      </div>
-                      {/* Lane count */}
-                      <div>
-                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Lanes on road</label>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {["1", "2", "3+"].map(n => {
-                            const val = n === "3+" ? "3" : n;
-                            const active = n === "3+" ? parseInt(aiLaneCount) >= 3 : aiLaneCount === n;
-                            return (
-                              <button key={n} type="button"
-                                onClick={() => setAiLaneCount(val)}
-                                style={{
-                                  padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
-                                  border: `2px solid ${active ? "#7c3aed" : "#e2e8f0"}`,
-                                  background: active ? "#f3f0ff" : "#f8fafc",
-                                  color: active ? "#7c3aed" : "#64748b",
-                                  cursor: "pointer", fontFamily: "inherit",
-                                }}
-                              >{n}</button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      {/* One-way */}
-                      <div>
-                        <label style={{ ...lbl, fontSize: 13, marginBottom: 6 }}>Traffic direction</label>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {[{ v: false, l: "Two-way" }, { v: true, l: "One-way" }].map(({ v, l }) => (
-                            <button key={l} type="button"
-                              onClick={() => setAiIsOneWay(v)}
-                              style={{
-                                padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
-                                border: `2px solid ${aiIsOneWay === v ? "#7c3aed" : "#e2e8f0"}`,
-                                background: aiIsOneWay === v ? "#f3f0ff" : "#f8fafc",
-                                color: aiIsOneWay === v ? "#7c3aed" : "#64748b",
-                                cursor: "pointer", fontFamily: "inherit",
-                              }}
-                            >{l}</button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Command textarea */}
-                  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 20 }}>
-                    <label style={{ ...lbl, fontSize: 14, marginBottom: 10 }}>Your instruction</label>
-                    <textarea
-                      rows={4}
-                      placeholder={'e.g. "Close the right lane for water main repair. Work duration 2 days, flaggers required. Traffic flows eastbound."'}
-                      value={aiCommand}
-                      onChange={e => setAiCommand(e.target.value)}
-                      style={{ ...fld(), resize: "vertical", lineHeight: 1.7, fontSize: 15, padding: "14px 16px" }}
-                      autoFocus
-                    />
-                    <div style={{ marginTop: 6, fontSize: 12, color: C.muted }}>
-                      Include: lane affected (left/right), work type, duration, flaggers needed. Speed and lane count are set above.
-                    </div>
-                  </div>
-
-                  {/* Company name */}
-                  <div style={{ marginBottom: 20 }}>
-                    <label style={{ ...lbl, marginBottom: 6 }}>Company Name <span style={{ color: C.muted, fontWeight: 400 }}>(for title block)</span></label>
-                    <input
-                      placeholder="Your company name"
-                      value={aiCompany}
-                      onChange={e => setAiCompany(e.target.value)}
-                      style={{ ...fld(), maxWidth: 360 }}
-                    />
-                  </div>
-
-                  {!canGenerate && !aiRoadLoading && parseInt(aiSpeedKmh) < 20 && (
-                    <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 8, padding: "10px 14px", marginBottom: 12, fontSize: 13, color: "#92400e" }}>
-                      ⚠ Enter the posted speed limit above to enable generation.
-                    </div>
-                  )}
-
-                  {aiError && (
-                    <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "12px 16px", marginBottom: 16, fontSize: 13, color: "#b91c1c" }}>
-                      {aiError}
-                    </div>
-                  )}
-
-                  <WizardNav
-                    onBack={() => setAiStep(1)}
-                    onNext={handleGenerate}
-                    nextLabel="Generate TMP"
-                    nextDisabled={!canGenerate}
-                    nextColor="#7c3aed"
-                  />
-                </div>
-              );
-            }
-
-            /* ── STEP 3: Pipeline animation ── */
-            if (aiStep === 3) {
-              const STAGES = [
-                { icon: "💬", label: "Reading your command",         sub: "Parsing natural language instruction" },
-                { icon: "🧠", label: "Interpreting requirements",    sub: "Extracting speed, lanes, work type, duration" },
-                { icon: "📋", label: "TMM 2020 rules engine",        sub: "Verifying requirements · selecting reference layout" },
-                { icon: "📐", label: "Engineering calculations",     sub: "Measuring taper, buffer, sign spacing distances" },
-                { icon: "📍", label: "Geographical positioning",     sub: "GPS alignment · road bearing · side offset" },
-                { icon: "🏗️", label: "Building TMP layout",         sub: "Placing signs on the map" },
-                { icon: "✅", label: "Ready for professional review", sub: "Opening editor…" },
-              ];
-
-              return (
-                <div style={{ maxWidth: 560 }}>
-                  <div style={{ textAlign: "center", marginBottom: 36 }}>
-                    <div style={{ fontSize: 36, marginBottom: 12 }}>✨</div>
-                    <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>Generating Your TMP</h1>
-                    <p style={{ color: C.muted, margin: 0, fontSize: 14 }}>
-                      AI is analyzing your site and applying MOTI 2020 standards…
-                    </p>
-                  </div>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-                    {STAGES.map((stage, i) => {
-                      const done    = aiPipelineStage > i;
-                      const active  = aiPipelineStage === i;
-                      const pending = aiPipelineStage < i;
-                      return (
-                        <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 16, padding: "14px 0", borderBottom: i < STAGES.length - 1 ? `1px solid ${C.border}` : "none" }}>
-                          {/* Status dot */}
-                          <div style={{
-                            width: 36, height: 36, borderRadius: "50%", flexShrink: 0, marginTop: 2,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            background: done ? "#dcfce7" : active ? "#f3f0ff" : "#f8fafc",
-                            border: `2px solid ${done ? "#16a34a" : active ? "#7c3aed" : C.border}`,
-                            fontSize: 16,
-                            transition: "all 0.3s",
-                          }}>
-                            {done ? "✓" : stage.icon}
-                          </div>
-                          {/* Text */}
-                          <div style={{ flex: 1, paddingTop: 2 }}>
-                            <div style={{
-                              fontSize: 14, fontWeight: 700,
-                              color: done ? "#15803d" : active ? "#7c3aed" : C.muted,
-                              transition: "color 0.3s",
-                            }}>
-                              {stage.label}
-                            </div>
-                            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{stage.sub}</div>
-                          </div>
-                          {/* Loading indicator */}
-                          {active && (
-                            <div style={{ display: "flex", gap: 3, alignItems: "center", paddingTop: 10 }}>
-                              {[0,1,2].map(d => (
-                                <div key={d} style={{
-                                  width: 5, height: 5, borderRadius: "50%", background: "#7c3aed",
-                                  animation: `pulse 1s ease-in-out ${d * 0.2}s infinite`,
-                                }} />
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <style>{`@keyframes pulse { 0%,100%{opacity:.3;transform:scale(.8)} 50%{opacity:1;transform:scale(1)} }`}</style>
-                </div>
-              );
-            }
-
-            return null;
-          })()}
 
           {/* ══ MY PLANS ══ */}
           {active === "open" && (
